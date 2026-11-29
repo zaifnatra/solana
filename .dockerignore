@@ -1,0 +1,20 @@
+.git
+**/node_modules
+**/target
+**/dist
+**/.env
+**/.env.*
+**/*.env
+**/*.sqlite3*
+**/*.db
+**/*.tgz
+backups
+.agents
+staging
+docs/qa
+**/__pycache__/
+*.pyc
+
+# Local devnet build workspaces can contain deployment keypairs.
+deploy/devnet-state
+deploy/devnet.config.json
