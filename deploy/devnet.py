@@ -20,7 +20,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "deploy/devnet-state"
 RPC = "https://api.devnet.solana.com"
-GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
 WORK = STATE / "workspace"
 BASE58 = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}\Z")
 

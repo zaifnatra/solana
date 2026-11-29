@@ -11,6 +11,9 @@ import devnet
 
 
 class DevnetWorkflowTests(unittest.TestCase):
+    def test_devnet_identity_is_full_rpc_genesis_hash(self):
+        self.assertEqual(devnet.GENESIS, "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG")
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)

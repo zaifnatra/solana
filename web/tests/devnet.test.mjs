@@ -5,6 +5,12 @@ import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { fixture, memoryStorage } from './devnet-fixtures.mjs';
 import { DEVNET_GENESIS, validateManifest, curveQuote, encodeTrade, decodeMarket, decodeHolding, sol, uint, verifyNetwork, prepareTrade, tradeInstruction, submitTrade, readPending, savePending, clearPending, reconcile, pendingKey, base58, tokenAddress } from '../src/devnet/client.js';
 
+test('devnet identity uses the full RPC genesis hash, not its CAIP-2 prefix',()=>{
+  assert.equal(DEVNET_GENESIS,'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG');
+  const {raw}=fixture();
+  assert.throws(()=>validateManifest({...raw,genesis_hash:'EtWTRABZaYq6iMfeYKouRu166VU2xqa1'}));
+});
+
 test('manifest binds devnet, bounded ABI, and derived artist/profile/mint identities',()=>{
   const {raw}=fixture();
   for(const mutate of [v=>v.cluster='mainnet-beta',v=>v.abi_version=1,v=>v.genesis_hash='wrong',v=>v.markets[0].artist_profile=v.program_id,v=>v.markets[0].token_mint=v.program_id,v=>v.markets.push(v.markets[0])]) {

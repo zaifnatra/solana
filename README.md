@@ -38,10 +38,10 @@ An optional `/devnet` page prepares wallet-signed artist-token buys and sells us
 verified market manifest and bounded contract instructions; it never converts paper
 balances into on-chain assets. See [devnet setup and architecture](docs/REAL_TRADING.md).
 
-This branch prepares the code and deployment workflow. Contract compilation and
-local-validator/devnet execution still need verification; no devnet deployment is
-included. Toolchain installation is on hold pending the owner's review of the
-[exact sources and installation scope](docs/TOOLCHAIN_INSTALL_REVIEW.md).
+This branch prepares the code and deployment workflow. The bounded contract has
+passed local-validator trades and adversarial checks; no devnet deployment or
+wallet-signed devnet trade is included. The [toolchain review](docs/TOOLCHAIN_INSTALL_REVIEW.md)
+records the development dependencies used for that verification.
 
 ## How the engine works
 

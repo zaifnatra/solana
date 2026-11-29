@@ -5,9 +5,10 @@ a wallet is needed when they approve a trade. Existing paper balances never beco
 real SOL and are never merged with on-chain balances. The original design remains.
 
 This branch supplies source code and preparation tooling. **No devnet program has
-been deployed or funded, no real-money mode is enabled, and toolchain installation
-is on hold at the user's request.** Offline tests are distinct from a successful
-validator/devnet run. Devnet uses test tokens with no monetary value.
+been deployed or funded, and no real-money mode is enabled.** The bounded program
+has passed a local-validator run with 100 trades and adversarial checks; a real
+devnet wallet trade still needs verification. Devnet uses test tokens with no
+monetary value.
 
 ## What an exchange company would separate
 
@@ -52,7 +53,7 @@ receipts; it does not settle or authorize these wallet transactions. See
 
 ## Reproducible devnet preparation
 
-Prerequisites, once installation is authorized: the repository's pinned Rust
+Prerequisites: the repository's pinned Rust
 engine toolchain, Solana CLI 2.3.x, Anchor 0.32.1, Node, and the locked staging
 JavaScript dependencies (`npm ci` in `staging/`). The scripts do not install tools.
 Do not run staging's random scenario against devnet: its faucet/funding assumptions
@@ -102,7 +103,7 @@ It does not deploy. CLI errors retain diagnostics in a private mode-600 log unde
 `deploy/devnet-state/logs/`; inspect those locally, redact before sharing.
 
 The workflow accepts only `https://api.devnet.solana.com` and checks the RPC genesis
-against `EtWTRABZaYq6iMfeYKouRu166VU2xqa1`. It ignores the Solana CLI's global
+against the full RPC genesis hash `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`. It ignores the Solana CLI's global
 network settings. It rejects mainnet/testnet/custom RPC URLs and mismatching genesis
 responses. This deliberately excludes paid/provider endpoints from the first setup.
 
@@ -142,7 +143,7 @@ The emitted `deploy/devnet-state/public/devnet-markets.json` contains no keys:
   "version": 1,
   "abi_version": 2,
   "cluster": "devnet",
-  "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "program_id": "<generated program public key>",
   "platform_wallet": "<chosen fee-wallet public key>",
   "markets": [{
