@@ -1,5 +1,9 @@
 # Proposed local Solana toolchain installation
 
+> Historical review for one Apple Silicon environment. The installation hold
+> below records that session's decision, not a repository-wide instruction or
+> current machine inventory. Current prerequisites are in [development](DEVELOPMENT.md).
+
 Status: **installation on hold at the owner's request; code work only**. This document records the
 sources inspected on 2026-11-27. It is not an installer or a claim that software is
 vulnerability-free. Versions below match this repository's existing CI workflow;

@@ -1,6 +1,7 @@
 .PHONY: dev dev-down up down logs check-web check-service check-devnet image backup verify-backup
 
 dev:
+	mkdir -p service/target web/node_modules
 	docker compose -f compose.dev.yaml up --build
 
 dev-down:

@@ -11,6 +11,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or_else(|_| "mtl_service=info,tower_http=info".into()),
         )
         .init();
+    // Paths resolve from the process cwd. No dotenv loader runs here; native
+    // callers must export values, while Compose supplies its explicit environment.
     let database = std::env::var("MTL_DATABASE").unwrap_or_else(|_| "mtl.sqlite3".into());
     let bind = std::env::var("MTL_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let web_dir = std::env::var("MTL_WEB_DIR").unwrap_or_else(|_| "../web/dist".into());

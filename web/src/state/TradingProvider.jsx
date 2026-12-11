@@ -28,6 +28,8 @@ export default function TradingProvider({ children }) {
   const [pending, setPending] = useState(() => readPending(readToken()));
   const creating = useRef(null);
   const tokenRef = useRef(token);
+  // An old identity's in-flight request may resolve after another tab switches
+  // accounts. Epoch checks prevent that response from repopulating private state.
   const identityEpoch = useRef(0);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
   const applyToken = useCallback((next, { keepIntent = false } = {}) => {

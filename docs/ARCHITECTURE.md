@@ -2,17 +2,45 @@
 
 ```mermaid
 flowchart LR
-    Browser[Existing React artist app] -->|JSON API| API[Rust / Axum]
+    Browser[React paper pages] -->|same-origin JSON API| API[Rust / Axum]
     API -->|bounded blocking workers| Store[(SQLite WAL)]
     API --> Curve[Shared Rust curve math]
     Anchor[Solana Anchor program] --> Curve
+    Devnet[Optional devnet browser page] -->|wallet-signed test transactions| Anchor
 ```
 
-The deployed service is a single Rust binary. It serves both the built frontend and
+The release-style service is a single Rust binary. It serves both the built frontend and
 API. The React frontend keeps the original artist-card design while using the
 service for paper execution, profiles, artist metadata, following, and releases.
 Pricing, balance checks, fees, authorization, and persistence live in Rust.
-There is no Node server.
+There is no Node API server. During development, Vite serves the frontend and
+proxies API calls to Rust; production does not run Vite. See
+[configuration](CONFIGURATION.md) and the [database reference](DATABASE.md).
+
+## Browser and process lifecycle
+
+`web/src/main.jsx` installs wallet/connection providers and mounts the React app.
+`App.jsx` supplies routing and `TradingProvider`. Public discovery works without
+an account; account creation is an explicit action that returns a bearer token.
+Routes `/`, `/artists/:symbol`, `/profile`, `/friends` and `/my-tokens` use the
+paper API. `/devnet` is added only when the compiled configuration enables it.
+
+`TradingProvider` loads discovery plus account/profile/history when authenticated,
+refreshes every 15 seconds after each completed load, and can reload after a
+mutation. Identity epochs and effect cleanup discard stale results after account
+changes; localStorage events synchronize identity across tabs. Route state is
+remounted on token changes. Discovery filters live in URL parameters and execute
+in the browser over the downloaded artist list.
+
+The raw paper credential is in localStorage. Pending paper order bodies are in
+per-tab sessionStorage and survive a reload in that tab; closing the tab loses
+that recovery record. Devnet uses separate wallet/program-scoped localStorage
+records and Web Locks. Neither mechanism supplies cross-device recovery.
+
+On the service side, `main.rs` reads environment, initializes/migrates/checks SQLite,
+constructs routes and SPA fallback, then binds the listener. A startup failure
+prevents traffic. Shutdown signals drain requests. It does not fetch media URLs,
+run background settlement, or synchronize paper positions with Solana.
 
 `service/src/lib.rs` includes the pure curve source from the existing Anchor
 program. The service does not call Solana or impersonate a wallet. The original
@@ -54,7 +82,9 @@ These are estimates, not guaranteed future proceeds.
 
 - Single instance, one local durable volume. Do not place SQLite on a shared network filesystem.
 - Anonymous paper accounts, bearer credentials, no real funds or custody.
-- No resting limit orders, matching book, cancellations, withdrawals, or wallet integration.
+- No resting limit orders, matching book, cancellations or withdrawals. Paper
+  settlement does not use the connected Solana wallet; the optional devnet path
+  described below signs transactions separately.
 - Five seeded showcase artists are explicitly demo profiles; new accounts may
   register one artist-owned paper market. Neither action creates an on-chain mint.
 - Health/readiness routes and JSON logs are available; external monitoring and
@@ -124,6 +154,21 @@ an operator-controlled journal, not decentralized settlement. SQL guards can be
 removed by the database owner; a retained external checkpoint is needed to detect
 an owner rewriting history and recomputing hashes. See [blockchain coverage and
 verification](BLOCKCHAIN_COVERAGE.md) for the protocol and threat model.
+
+## Established design decisions
+
+These describe the existing implementation and its consequences, rather than
+asserting an undocumented history of design discussions.
+
+| Choice | Reason evident in the code / consequence |
+| --- | --- |
+| Single SQLite connection with admission control | Serializes settlement and bounds blocking work; scaling to multiple writers/replicas requires a separate design. |
+| Shared Rust curve source via `#[path]` | Prevents independent service/contract pricing formulas; source moves must update the service include and Docker copy path. The browser's separate BigInt ABI/math still needs parity checks. |
+| Anonymous bearer paper accounts | Supports participation without passwords; possession is authority, with no recovery/revocation endpoint. |
+| Exact-body order idempotency | Returns the original receipt after an ambiguous response, including after expiry; changing an order body creates a different intent. |
+| Separate devnet client and manifest | Keeps test chain assets and wallet authority outside the paper ledger; chain identity must be verified before signing. |
+| `web/src/engine/` retained as the paper HTTP boundary | Existing import path is widely used; document its meaning rather than renaming it for aesthetics. It contains no Anchor program client. |
+| Independent Cargo/npm workspaces | Service, engine and staging have distinct build requirements; there is no root install/test command or shared Rust toolchain. |
 
 ## Optional wallet-signed devnet execution
 

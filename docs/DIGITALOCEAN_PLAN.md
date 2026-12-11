@@ -1,5 +1,9 @@
 # Proposed DigitalOcean deployment
 
+> Historical planning note. Resource sizes, prices and the owner decisions below
+> record the proposal, not a current host inventory or quote. Use
+> [deployment](DEPLOYMENT.md) for the maintained operating procedure.
+
 Status: prepared for review; no Droplet, domain, registry, or billable resource has
 been created. The owner chose a new Droplet and will provide a budget.
 
