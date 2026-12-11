@@ -1,5 +1,9 @@
 # Website walkthrough — November 26, 2026
 
+> Historical observation of an earlier revision. Several gaps below have since
+> been addressed. Use the [documentation map](README.md) for current behavior and
+> setup; preserve this report as dated QA evidence.
+
 Tested the restored site at `http://127.0.0.1:8080` in the in-app browser, at its
 normal size and at explicit 375×812 and 1440×1000 viewports. The original frontend
 was not edited. Screenshots and search/input results are in `qa/2026-11-26/`.

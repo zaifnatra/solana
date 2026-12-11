@@ -11,6 +11,8 @@ export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 export const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 export const ASSOCIATED_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 export const UPGRADEABLE_LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
+// These discriminators and layouts mirror the bounded Anchor ABI manually.
+// Contract changes must update this encoder/decoder and its fixture tests together.
 const PROFILE_TAG = [165, 86, 81, 235, 237, 135, 127, 170];
 const BUY_TAG = [34, 39, 248, 194, 140, 154, 2, 184];
 const SELL_TAG = [208, 134, 122, 98, 49, 103, 152, 175];

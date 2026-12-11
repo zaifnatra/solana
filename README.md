@@ -8,9 +8,10 @@ An open-source artist discovery and token experiment. The web app connects to a 
 
 ## Open source and hosted
 
-The [hosted demo](https://mtl-minted.duckdns.org/) runs the same web frontend and
-Rust service that are in this repository. You can contribute locally, build your
-own Docker image, or self-host a separate instance with its own data.
+The repository includes the web frontend, Rust service and configuration for a
+[hosted demo](https://mtl-minted.duckdns.org/). You can contribute locally, build your
+own Docker image, or self-host a separate instance with its own data. This README
+describes the source; it does not certify which revision a remote host is running.
 
 | What you want to do | From a checkout of this repository |
 |---|---|
@@ -25,7 +26,10 @@ runs on your machine. Each hosted instance keeps its environment configuration,
 credentials, database and backups private; example configuration is included in
 the repository. See [Contributing](CONTRIBUTING.md) for the development workflow.
 
-We built the first version at McHacks 13, and it won the MLH Solana challenge. We wanted a way for fans to back artists without turning art into a pump-and-dump. This repo is the cleaned-up version, and we work on it for fun sparingly.
+We built the first version at McHacks 13, and it won the MLH Solana challenge. We wanted a way for fans to back artists without turning art into a pump-and-dump. This repo is the cleaned-up version, maintained as a side project.
+
+Start with the [documentation map](docs/README.md) for setup, configuration,
+architecture, schema, API and testing guides. Coding agents should read [AGENTS.md](AGENTS.md).
 
 The [blockchain coverage map](docs/BLOCKCHAIN_COVERAGE.md) explains what the Anchor
 engine implements, what Solana supplies, and how the paper service exposes
@@ -38,10 +42,11 @@ An optional `/devnet` page prepares wallet-signed artist-token buys and sells us
 verified market manifest and bounded contract instructions; it never converts paper
 balances into on-chain assets. See [devnet setup and architecture](docs/REAL_TRADING.md).
 
-This branch prepares the code and deployment workflow. The bounded contract has
-passed local-validator trades and adversarial checks; no devnet deployment or
-wallet-signed devnet trade is included. The [toolchain review](docs/TOOLCHAIN_INSTALL_REVIEW.md)
-records the development dependencies used for that verification.
+The repository includes the client and deployment workflow. Local-validator and
+mocked checks are distinct from live devnet acceptance; no deployed devnet manifest
+or verified live wallet trade is supplied. See the [testing guide](docs/TESTING.md)
+for the scope of each check. The [toolchain review](docs/TOOLCHAIN_INSTALL_REVIEW.md)
+is dated historical context, not a current installation requirement.
 
 ## How the engine works
 
@@ -58,7 +63,9 @@ flowchart LR
     P -- "5% fee" --> F[Platform wallet]
 ```
 
-- The price of the next token is `0.001 SOL × supply`.
+- The continuous marginal price at supply `s` is `0.001 SOL × s`.
+- A whole next token costs `0.001 SOL × (s + 0.5)` before fees: at zero supply,
+  `0.0005 SOL`. The API's `next_token_lamports` reports this whole-token cost.
 - Buying `n` tokens costs the area under that line: `0.001 × ((s + n)² − s²) / 2` SOL. The cost goes into the reserve.
 - Selling refunds the same area, so the reserve always covers every token in circulation.
 - A 5% fee on each trade goes to a fixed platform wallet. The program rejects any other fee address.
@@ -89,6 +96,10 @@ make dev
 make up
 ```
 
+Make is a convenience wrapper. For PowerShell and direct Compose commands, fresh
+checkout mount directories, port overrides and troubleshooting, use the
+[development guide](docs/DEVELOPMENT.md). All commands above run from the root.
+
 Without Docker, use Node 24 and Rust 1.100.0. In separate terminals:
 
 ```bash
@@ -98,6 +109,10 @@ cd service && cargo run --locked
 # Vite proxies the API to the Rust service
 cd web && npm ci && npm run dev
 ```
+
+Rustup selects the service toolchain from `service/rust-toolchain.toml`. No Supabase
+project or account credentials are required. Rust does not load `.env` files;
+see [configuration](docs/CONFIGURATION.md) for native defaults and Vite variables.
 
 Try Buy on an artist card to create a practice account. Orders have a preview,
 explicit confirmation, and persistent receipts. Wallet shows actual paper
@@ -115,13 +130,15 @@ cd staging && npm run up
 ```
 
 The engine scenario runs seeded trades and checks that the reserve returns to its
-rent minimum after everyone sells. See the staging scripts for seed/trade options.
+rent minimum after everyone sells. Run each `cd` example from the repository root,
+in a POSIX shell (WSL on Windows). It loads the declared program ID directly into a
+fresh validator; no `anchor keys sync` is needed. See [testing](docs/TESTING.md).
 
 ## Deploy
 
-Use a single persistent host for SQLite. The hosted demo runs on an Ubuntu
-DigitalOcean Droplet with Compose; see the [cost and sizing plan](docs/DIGITALOCEAN_PLAN.md)
-and [deployment, upgrades, and recovery](docs/DEPLOYMENT.md).
+Use a single persistent host for SQLite. See [deployment, upgrades, and recovery](docs/DEPLOYMENT.md).
+The [DigitalOcean plan](docs/DIGITALOCEAN_PLAN.md) is historical deployment planning,
+not a live infrastructure inventory or current price quote.
 
 CI prepares multiarchitecture GHCR images with build provenance and SBOMs.
 Publishing is a deliberate release/manual action. Production pulls a pinned image
@@ -136,7 +153,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). CI checks Rust, the web build, container
 
 ## What's next
 
-- Add explicit on-chain settlement through a generated IDL client, with wallet-signature and devnet testing.
+- Verify the optional wallet-signed devnet flow against an explicit deployment;
+  the current client encodes its bounded ABI manually and has mocked client tests.
 - Add price history and shareable collections for listeners.
 - Tune the curve and lower compute units, using `staging/` to measure.
 - Partner with Montreal artists.

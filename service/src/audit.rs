@@ -41,6 +41,8 @@ pub struct Page {
 }
 
 fn string(hash: &mut Sha256, value: &str) {
+    // Byte length prefixes avoid ambiguous concatenation. This is a versioned
+    // binary protocol, not JSON serialization; changing it invalidates old hashes.
     hash.update((value.len() as u64).to_be_bytes());
     hash.update(value.as_bytes());
 }
