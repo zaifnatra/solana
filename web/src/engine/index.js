@@ -35,21 +35,7 @@ export function requireTokenStorage() {
   }
 }
 export const tokenStorageKey = TOKEN_KEY;
-const pendingKey = (token) => `mtl.paper.pending.${token.slice(0, 16)}`;
-export function readPending(token) {
-  if (!token) return null;
-  try {
-    return JSON.parse(sessionStorage.getItem(pendingKey(token)) || 'null');
-  } catch {
-    return null;
-  }
-}
-export function savePending(token, order) {
-  // Each tab keeps its own unresolved intent; another tab cannot overwrite it.
-  // sessionStorage survives tab reloads, but closing the tab loses this recovery record.
-  if (order) sessionStorage.setItem(pendingKey(token), JSON.stringify(order));
-  else sessionStorage.removeItem(pendingKey(token));
-}
+export { readPending, readPendingRecord, savePending, sendPending } from './pending.js';
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const amount = (value) => Number.isSafeInteger(value) && value >= 0;
 export async function api(path, { token = '', method = 'GET', body, validate = () => true } = {}) {
@@ -69,6 +55,8 @@ export async function api(path, { token = '', method = 'GET', body, validate = (
         `The service returned ${response.status}. Please try again.`,
     );
     error.status = response.status;
+    if (object(data) && typeof data.code === 'string') error.code = data.code;
+    if (object(data) && typeof data.account_id === 'string') error.accountId = data.account_id;
     throw error;
   }
   // Do not attach the HTTP success status: callers must retain uncertain mutations.
