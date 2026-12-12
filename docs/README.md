@@ -15,6 +15,7 @@ Start with the root [README](../README.md), then choose the task you need.
 | [Devnet](REAL_TRADING.md) | Optional wallet-signed test-fund path and explicit operator setup |
 | [Analytics](ANALYTICS.md) | Kafka/Flink event pipeline, dashboard scope, and delivery gates |
 | [Profiles plan](PROFILES_PLAN.md) | Planned customizable profile pages, editor, sign-in, and Cloudflare hosting; not built yet |
+| [Profiles research](PROFILES_RESEARCH.md) | Phase 0 measurements: bundle baseline, Worker budgets, embedded wallet and DAS comparisons, curated fonts |
 | [Maintenance review](MAINTENANCE.md) | Verified documentation gaps and remaining technical debt |
 
 [AGENTS.md](../AGENTS.md) is a concise navigation and safety guide for coding agents.
