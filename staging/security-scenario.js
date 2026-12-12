@@ -46,7 +46,7 @@ export async function runSecurityScenario(s) {
         checks[name] = true;
     }
     const buy = await s.buy(alice, artist.publicKey, 10);
-    assert.equal(buy.ok, true);
+    assert.equal(buy.ok, true, buy.error);
     assert.equal((await s.buy(bob, artist.publicKey, 5)).ok, true);
     assert.equal((await s.buy(alice, otherArtist.publicKey, 1)).ok, true);
 

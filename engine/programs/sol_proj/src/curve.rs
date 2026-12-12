@@ -52,7 +52,10 @@ mod tests {
     fn sell_refunds_exactly_what_buy_cost() {
         // The reserve must always cover every outstanding token.
         for (supply, amount) in [(0, 1), (0, 1_000), (7, 13), (1_000_000, 42)] {
-            assert_eq!(buy_cost(supply, amount), sell_refund(supply + amount, amount));
+            assert_eq!(
+                buy_cost(supply, amount),
+                sell_refund(supply + amount, amount)
+            );
         }
     }
 

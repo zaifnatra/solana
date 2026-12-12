@@ -67,20 +67,19 @@ pub mod sol_proj {
         let total = cost.checked_add(fee).ok_or(ErrorCode::MathOverflow)?;
         require!(total <= max_total_lamports, ErrorCode::PriceLimitExceeded);
 
-        // Cost goes to the artist reserve (the profile PDA), fee to the platform.
-        let system = ctx.accounts.system_program.to_account_info();
-        let buyer = ctx.accounts.buyer.to_account_info();
-        for (to, lamports) in [
-            (ctx.accounts.artist_profile.to_account_info(), cost),
-            (ctx.accounts.platform_wallet.to_account_info(), fee),
-        ] {
-            let accounts = system_program::Transfer {
-                from: buyer.clone(),
-                to,
-            };
-            system_program::transfer(CpiContext::new(system.clone(), accounts), lamports)?;
-        }
-
+        // Collect the fee with the cost in one buyer-signed transfer. The PDA
+        // owns the reserve, so it can pay the platform directly afterward.
+        let profile_info = ctx.accounts.artist_profile.to_account_info();
+        system_program::transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.to_account_info(),
+                system_program::Transfer {
+                    from: ctx.accounts.buyer.to_account_info(),
+                    to: profile_info.clone(),
+                },
+            ),
+            total,
+        )?;
         let profile = &mut ctx.accounts.artist_profile;
         let seeds: &[&[u8]] = &[
             b"artist",
@@ -114,6 +113,19 @@ pub mod sol_proj {
             supply_after: next_supply,
             timestamp,
         });
+        // Settle the fee after the mint CPI. A CPI validates the caller's
+        // account balances, so direct lamport movement must be last.
+        let reserve_after_fee = profile_info
+            .lamports()
+            .checked_sub(fee)
+            .ok_or(ErrorCode::MathOverflow)?;
+        let wallet_info = ctx.accounts.platform_wallet.to_account_info();
+        let wallet_after_fee = wallet_info
+            .lamports()
+            .checked_add(fee)
+            .ok_or(ErrorCode::MathOverflow)?;
+        **profile_info.try_borrow_mut_lamports()? = reserve_after_fee;
+        **wallet_info.try_borrow_mut_lamports()? = wallet_after_fee;
         Ok(())
     }
 
