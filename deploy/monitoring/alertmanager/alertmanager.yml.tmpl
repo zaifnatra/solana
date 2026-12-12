@@ -1,12 +1,13 @@
-# Alertmanager routing for MTL Minted (decision 4 in docs/POSTGRES_MONITORING_PLAN.md).
-# render.sh fills the four ${...} values from the environment at container start.
-# Secrets are never in this file: the chat webhook, SMTP password and heartbeat
-# URL are read from files under /run/secrets (Compose secrets).
+# Alertmanager routing for MTL Minted (decision 4 in docs/POSTGRES_MONITORING_PLAN.md),
+# loaded into Grafana Cloud's hosted Alertmanager by ../sync_grafana_cloud.py.
+# Each dollar-brace placeholder is filled in from the operator's environment at
+# upload time, as a quoted YAML string. The rendered file holds secrets: it is written to a private
+# temporary directory and deleted after upload, never committed.
 global:
-  smtp_smarthost: '${SMTP_SMARTHOST}'
-  smtp_from: '${ALERT_EMAIL_FROM}'
-  smtp_auth_username: '${SMTP_USERNAME}'
-  smtp_auth_password_file: /run/secrets/smtp_password
+  smtp_smarthost: ${SMTP_SMARTHOST}
+  smtp_from: ${ALERT_EMAIL_FROM}
+  smtp_auth_username: ${SMTP_USERNAME}
+  smtp_auth_password: ${SMTP_PASSWORD}
   smtp_require_tls: true
 
 route:
@@ -36,18 +37,18 @@ inhibit_rules:
 receivers:
   - name: chat
     discord_configs:
-      - webhook_url_file: /run/secrets/chat_webhook_url
+      - webhook_url: ${CHAT_WEBHOOK_URL}
         send_resolved: true
 
   - name: chat-and-email
     discord_configs:
-      - webhook_url_file: /run/secrets/chat_webhook_url
+      - webhook_url: ${CHAT_WEBHOOK_URL}
         send_resolved: true
     email_configs:
-      - to: '${ALERT_EMAIL_TO}'
+      - to: ${ALERT_EMAIL_TO}
         send_resolved: true
 
   - name: heartbeat
     webhook_configs:
-      - url_file: /run/secrets/heartbeat_url
+      - url: ${HEARTBEAT_URL}
         send_resolved: false
