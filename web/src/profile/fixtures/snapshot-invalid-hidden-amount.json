@@ -1,0 +1,143 @@
+{
+  "format": 1,
+  "username": "mtl_listener",
+  "identity": {
+    "displayName": "Camille Tremblay",
+    "avatar": {
+      "path": "media/avatar-camille",
+      "w": 400,
+      "h": 400,
+      "widths": [400]
+    }
+  },
+  "doc": {
+    "version": 1,
+    "theme": {
+      "colors": {
+        "page": "#0f1016",
+        "surface": "#191b24",
+        "text": "#f5f6fa",
+        "muted": "#9ca3b4",
+        "accent": "#ff7a59",
+        "border": "#2d3142"
+      },
+      "radius": {
+        "block": 16,
+        "image": 12,
+        "button": 10
+      },
+      "border": {
+        "width": 1,
+        "style": "solid"
+      },
+      "font": {
+        "heading": "space-grotesk",
+        "body": "inter",
+        "scale": 1
+      },
+      "spacing": {
+        "gap": 16,
+        "padding": 20
+      },
+      "shadow": "soft"
+    },
+    "background": {
+      "type": "solid",
+      "color": "#0f1016"
+    },
+    "blocks": [
+      {
+        "id": "id-main",
+        "type": "identity",
+        "size": {
+          "w": 2,
+          "h": 1
+        },
+        "avatarShape": "circle",
+        "showUsername": true
+      },
+      {
+        "id": "tokens-1",
+        "type": "tokens",
+        "size": {
+          "w": 2,
+          "h": 1
+        },
+        "title": "Supported artists",
+        "view": "list",
+        "newTokens": "hide",
+        "items": [
+          {
+            "market": {
+              "kind": "paper",
+              "symbol": "KINJI"
+            },
+            "hidden": false,
+            "hideAmount": false
+          },
+          {
+            "market": {
+              "kind": "paper",
+              "symbol": "KAYTRA"
+            },
+            "hidden": false,
+            "hideAmount": true
+          }
+        ]
+      },
+      {
+        "id": "nfts-1",
+        "type": "nfts",
+        "size": {
+          "w": 4,
+          "h": 1
+        },
+        "view": "row",
+        "items": [
+          {
+            "id": "Mt1NftAssetwphaTLD5xqibUME6yrjcVNF7zskdWPGSG",
+            "caption": "Live at Casa del Popolo",
+            "size": 1
+          }
+        ]
+      }
+    ]
+  },
+  "nfts": {
+    "Mt1NftAssetwphaTLD5xqibUME6yrjcVNF7zskdWPGSG": {
+      "name": "Casa del Popolo Poster #07",
+      "image": {
+        "path": "media/nft-casa",
+        "w": 800,
+        "h": 800,
+        "widths": [400, 800]
+      },
+      "animated": false,
+      "link": "https://solscan.io/token/MtlNftAsset1"
+    }
+  },
+  "tokens": {
+    "KINJI": {
+      "name": "Kinji00",
+      "avatar": {
+        "path": "media/artist-kinji",
+        "w": 400,
+        "h": 400,
+        "widths": [400]
+      },
+      "amount": 14,
+      "since": "2026-03"
+    },
+    "KAYTRA": {
+      "name": "Kaytranada",
+      "since": "2025-11",
+      "amount": 5
+    }
+  },
+  "og": {
+    "image": "og/mtl_listener_v1.png",
+    "description": "@mtl_listener on MTL Minted"
+  },
+  "publishedAt": 1796000000,
+  "holdingsAt": 1796000000
+}

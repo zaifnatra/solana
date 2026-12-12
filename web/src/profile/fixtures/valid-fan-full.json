@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "theme": {
+    "colors": {
+      "page": "#0f1016",
+      "surface": "#191b24e6",
+      "text": "#f5f6fa",
+      "muted": "#9ca3b4",
+      "accent": "#ff7a59",
+      "border": "#2d3142"
+    },
+    "radius": {
+      "block": 16,
+      "image": 12,
+      "button": 10
+    },
+    "border": {
+      "width": 1,
+      "style": "solid"
+    },
+    "font": {
+      "heading": "fraunces",
+      "body": "dm-sans",
+      "scale": 1.05
+    },
+    "spacing": {
+      "gap": 16,
+      "padding": 20
+    },
+    "shadow": "soft"
+  },
+  "background": {
+    "type": "gradient",
+    "angle": 135,
+    "stops": [
+      {
+        "color": "#0f1016",
+        "at": 0
+      },
+      {
+        "color": "#1b1630",
+        "at": 55
+      },
+      {
+        "color": "#2b192e",
+        "at": 100
+      }
+    ]
+  },
+  "blocks": [
+    {
+      "id": "id-main",
+      "type": "identity",
+      "size": {
+        "w": 2,
+        "h": 1
+      },
+      "avatarShape": "circle",
+      "showUsername": true,
+      "style": {
+        "surface": "#222436",
+        "accent": "#64d2ff",
+        "radius": 24,
+        "align": "start"
+      }
+    },
+    {
+      "id": "bio-1",
+      "type": "bio",
+      "size": {
+        "w": 2,
+        "h": 1
+      },
+      "text": "Montreal vinyl collector & **indie electronic** listener.\nSupporting local releases *since day one*."
+    },
+    {
+      "id": "nfts-1",
+      "type": "nfts",
+      "size": {
+        "w": 4,
+        "h": 2
+      },
+      "title": "Selected pieces",
+      "view": "hero",
+      "items": [
+        {
+          "id": "Mt1NftAssetwphaTLD5xqibUME6yrjcVNF7zskdWPGSG",
+          "caption": "Midnight Press #04",
+          "size": 2
+        },
+        {
+          "id": "Mt1NftAssetxqibUME6yrjcVNF7zskdWPG91tmeXQHTH",
+          "caption": "St-Laurent Neon",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetyrjcVNF7zskdWPG91tmeXQHA2unfYRJUJ",
+          "size": 1
+        }
+      ]
+    },
+    {
+      "id": "tokens-1",
+      "type": "tokens",
+      "size": {
+        "w": 2,
+        "h": 1
+      },
+      "title": "Artists I back",
+      "view": "list",
+      "newTokens": "hide",
+      "items": [
+        {
+          "market": {
+            "kind": "paper",
+            "symbol": "KINJI"
+          },
+          "hidden": false,
+          "hideAmount": false
+        },
+        {
+          "market": {
+            "kind": "paper",
+            "symbol": "KAYTRA"
+          },
+          "hidden": false,
+          "hideAmount": true
+        }
+      ]
+    },
+    {
+      "id": "links-1",
+      "type": "links",
+      "size": {
+        "w": 2,
+        "h": 1
+      },
+      "style": {
+        "headingFont": "jetbrains-mono",
+        "borderWidth": 2
+      },
+      "items": [
+        {
+          "label": "Bandcamp picks",
+          "url": "https://bandcamp.com/mtl_fan"
+        },
+        {
+          "label": "Mixtape archive",
+          "url": "https://example.org/mixes?sort=new#latest"
+        }
+      ]
+    }
+  ]
+}
