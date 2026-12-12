@@ -48,6 +48,218 @@ fn creator(symbol: &str) -> Value {
     json!({"symbol":symbol,"name":"Test Band","genre":"Jazz","description":"Original songs from a test artist.","bio":"A longer biography.","website_url":"https://example.com","music_url":"https://example.com/preview.mp3"})
 }
 
+fn edit_body() -> Value {
+    let mut body = creator("EDIT");
+    body.as_object_mut().unwrap().remove("symbol");
+    for key in ["bio", "image_url", "website_url", "music_url"] {
+        if body.get(key).is_none() {
+            body[key] = json!("");
+        }
+    }
+    body["featured_release_id"] = Value::Null;
+    body
+}
+
+#[tokio::test]
+async fn owner_edits_and_features_release_persist_without_changing_trades_or_registration_retry() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("artist.sqlite3");
+    let app = router(AppState::open(&path, 100).unwrap());
+    let owner = session(&app).await;
+    let registration = creator("EDIT");
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/artists",
+            &owner,
+            registration.clone()
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    let release = call(&app, "POST", "/api/v1/artists/EDIT/releases", &owner,
+        json!({"title":"Featured song","description":"A new song","preview_url":"https://example.com/song.mp3"})).await.1["release"]["id"].clone();
+    let order = json!({"symbol":"EDIT","side":"buy","quantity":1,"limit_lamports":525000,"expires_at":mtl_service::now()+30,"idempotency_key":Uuid::new_v4().to_string()});
+    assert_eq!(
+        call(&app, "POST", "/api/v1/orders", &owner, order).await.0,
+        StatusCode::OK
+    );
+    let before = call(&app, "GET", "/api/v1/account", &owner, Value::Null)
+        .await
+        .1;
+    let audit = call(&app, "GET", "/api/v1/audit", &owner, Value::Null)
+        .await
+        .1;
+    let mut body = edit_body();
+    body["name"] = json!(" Updated Band ");
+    body["genre"] = json!("Soul");
+    body["description"] = json!("New description");
+    body["bio"] = json!("New biography");
+    body["image_url"] = json!("https://example.com/cover.webp");
+    body["website_url"] = json!("https://example.com/new");
+    body["music_url"] = json!("https://example.com/music");
+    body["featured_release_id"] = release.clone();
+    assert_eq!(
+        call(&app, "PUT", "/api/v1/artists/EDIT", &owner, body.clone())
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, "PUT", "/api/v1/artists/EDIT", &owner, body)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/v1/account", &owner, Value::Null)
+            .await
+            .1,
+        before
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/v1/audit", &owner, Value::Null)
+            .await
+            .1,
+        audit
+    );
+    assert_eq!(
+        call(&app, "POST", "/api/v1/artists", &owner, registration)
+            .await
+            .1["artist"]["name"],
+        "Updated Band"
+    );
+    drop(app);
+    let restarted = router(AppState::open(&path, 100).unwrap());
+    let public = call(&restarted, "GET", "/api/v1/artists/EDIT", "", Value::Null)
+        .await
+        .1;
+    assert_eq!(public["artist"]["name"], "Updated Band");
+    assert_eq!(public["artist"]["bio"], "New biography");
+    assert_eq!(public["artist"]["genre"], "Soul");
+    assert_eq!(
+        public["artist"]["image_url"],
+        "https://example.com/cover.webp"
+    );
+    assert_eq!(public["featured_release"]["id"], release);
+    assert_eq!(public["featured_release"]["artist_name"], "Updated Band");
+    let mut clear = edit_body();
+    clear["image_url"] = json!("");
+    assert_eq!(
+        call(&restarted, "PUT", "/api/v1/artists/EDIT", &owner, clear)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let cleared = call(&restarted, "GET", "/api/v1/artists/EDIT", "", Value::Null)
+        .await
+        .1;
+    assert!(cleared["featured_release"].is_null());
+    assert_eq!(cleared["artist"]["image_url"], "/images/user_profile.webp");
+}
+
+#[tokio::test]
+async fn editing_is_owner_only_and_invalid_updates_roll_back_every_field() {
+    let app = app();
+    let owner = session(&app).await;
+    let other = session(&app).await;
+    call(&app, "POST", "/api/v1/artists", &owner, creator("EDIT")).await;
+    call(&app, "POST", "/api/v1/artists", &other, creator("OTHER")).await;
+    let foreign = call(
+        &app,
+        "POST",
+        "/api/v1/artists/OTHER/releases",
+        &other,
+        json!({"title":"Other song"}),
+    )
+    .await
+    .1["release"]["id"]
+        .clone();
+    let original = call(&app, "GET", "/api/v1/artists/EDIT", "", Value::Null)
+        .await
+        .1;
+    assert_eq!(
+        call(&app, "PUT", "/api/v1/artists/EDIT", "", edit_body())
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&app, "PUT", "/api/v1/artists/EDIT", &other, edit_body())
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&app, "PUT", "/api/v1/artists/KINJI", &owner, edit_body())
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    for (key, value) in [
+        ("featured_release_id", foreign),
+        ("featured_release_id", json!(Uuid::new_v4().to_string())),
+        ("image_url", json!("https://127.0.0.1/private")),
+        ("website_url", json!("javascript:alert(1)")),
+        ("name", json!(" ")),
+        ("bio", json!("x".repeat(1501))),
+    ] {
+        let mut body = edit_body();
+        body["name"] = json!("Must not be saved");
+        body[key] = value;
+        assert_eq!(
+            call(&app, "PUT", "/api/v1/artists/EDIT", &owner, body)
+                .await
+                .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            call(&app, "GET", "/api/v1/artists/EDIT", "", Value::Null)
+                .await
+                .1,
+            original
+        );
+    }
+    for key in ["symbol", "owner_id", "supply", "reserve_lamports"] {
+        let mut body = edit_body();
+        body[key] = json!("forbidden");
+        assert_eq!(
+            call(&app, "PUT", "/api/v1/artists/EDIT", &owner, body)
+                .await
+                .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+}
+
+#[tokio::test]
+async fn schema_three_upgrades_to_four_with_no_featured_release() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("legacy.sqlite3");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("../migrations/001.sql"))
+        .unwrap();
+    db.execute_batch(include_str!("../migrations/002.sql"))
+        .unwrap();
+    db.execute_batch(include_str!("../migrations/003.sql"))
+        .unwrap();
+    drop(db);
+    let app = router(AppState::open(&path, 100).unwrap());
+    let result = call(&app, "GET", "/api/v1/artists/KINJI", "", Value::Null).await;
+    assert_eq!(result.0, StatusCode::OK);
+    assert!(result.1["featured_release"].is_null());
+    assert!(result.1["artist"]["featured_release_id"].is_null());
+    assert_eq!(
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
+            .unwrap(),
+        4
+    );
+}
+
 #[tokio::test]
 async fn curated_artists_are_explicit_demo_markets_with_no_fake_followers() {
     let app = app();
@@ -533,7 +745,7 @@ async fn migration_retains_legacy_funds_and_creates_existing_account_profiles() 
         .unwrap()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
 }
 
 #[tokio::test]

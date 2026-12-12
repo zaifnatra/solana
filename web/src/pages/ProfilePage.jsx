@@ -590,7 +590,12 @@ export default function ProfilePage() {
             <>
               <ProfileEditor key={token} profile={profile} />
               {ownArtist ? (
-                <ReleaseEditor key={ownArtist.symbol} artist={ownArtist} />
+                <>
+                  <Link to={`/artists/${encodeURIComponent(ownArtist.symbol)}`}>
+                    Edit artist page & featured release →
+                  </Link>
+                  <ReleaseEditor key={ownArtist.symbol} artist={ownArtist} />
+                </>
               ) : (
                 <CreatorRegistration />
               )}
