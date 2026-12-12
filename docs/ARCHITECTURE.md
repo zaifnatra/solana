@@ -96,6 +96,10 @@ program, with explicit transaction confirmation and reconciliation. It requires 
 separate design and security review; flipping an environment variable cannot turn
 this simulator into a live exchange.
 
+The proposed read-only analytics pipeline is scoped in [Analytics](ANALYTICS.md).
+It would consume committed paper events and finalized devnet events separately;
+its availability must not enter the settlement or readiness boundary.
+
 Framework references: [Axum](https://docs.rs/axum/latest/axum/),
 [SQLite transactions in rusqlite](https://docs.rs/rusqlite/latest/rusqlite/struct.Connection.html#method.transaction_with_behavior).
 
