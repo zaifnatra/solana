@@ -33,6 +33,8 @@ pub const MAX_SUPPLY: u64 = 100_000;
 pub const MAX_ORDER: u64 = 10_000;
 
 #[derive(Clone)]
+/// One serialized SQLite connection shared by request handlers. The semaphore
+/// bounds admitted blocking work; it does not provide parallel SQLite writers.
 pub struct AppState {
     db: Arc<Mutex<Connection>>,
     capacity: Arc<Semaphore>,
@@ -81,6 +83,8 @@ pub fn now() -> u64 {
 }
 
 impl AppState {
+    /// Open storage, atomically apply missing migrations, and verify receipt chains.
+    /// Call before binding HTTP: newer schemas or audit failures must fail startup.
     pub fn open(path: impl AsRef<Path>, max_accounts: u64) -> Result<Self> {
         if !(1..=10_000).contains(&max_accounts) {
             return Err(invalid("Account cap must be between 1 and 10000"));

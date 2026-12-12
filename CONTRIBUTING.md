@@ -9,11 +9,17 @@ You cannot push to `main` directly. Every change goes through a pull request.
 
 ## Checks
 
+For a first checkout, follow [development](docs/DEVELOPMENT.md). The
+[documentation map](docs/README.md) links the configuration, API, schema and
+architecture references. Commands and test scope are centralized in
+[testing](docs/TESTING.md); no root npm/Cargo workspace exists.
+
 CI runs these on every pull request. Run the ones for your change before you push.
 
 | Change | Command |
 |---|---|
-| `web/` | `cd web && npm run lint && npm run build` |
+| Documentation | `python3 scripts/check-docs.py` (offline local-link and anchor check) |
+| `web/` | In `web/`: `npm run lint`, `npm run build`, `npm run test:devnet` |
 | `service/` | `cd service && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked` |
 | Browser/API integration | Start a disposable paper service, then `cd web && npx playwright install chromium && npm run test:e2e` |
 | Deployment/recovery | `python3 -m unittest discover -s deploy -p "test_*.py"`, then container and restore checks in [DEPLOYMENT.md](docs/DEPLOYMENT.md) |
@@ -39,3 +45,21 @@ inside that directory. No validator is required. See [API docs](docs/API.md).
 Preserve the existing frontend's screen layouts, media backgrounds, artist cards,
 wallet controls, and navigation when adding service integration. A backend change
 is not a reason to replace the visual design.
+
+## Documentation and code conventions
+
+- Keep entry-point instructions in README and link to focused guides in `docs/`.
+  Update the relevant guide alongside behavior/configuration changes. Keep dated
+  QA reports as historical evidence rather than rewriting their observations.
+- Use existing React function components, adjacent CSS and the checked-in Prettier
+  configuration. Rust follows rustfmt and Clippy. Explain non-obvious constraints,
+  recovery behavior and transaction assumptions; avoid comments restating syntax.
+- New database changes require a new ordered migration and upgrade/rejection tests;
+  see [database](docs/DATABASE.md). Preserve legacy symbols and receipt insertion order.
+- Keep shell files LF-terminated. Do not commit generated databases, keys, backups,
+  browser credentials, local environment files or build outputs.
+- Keep the service's shared curve source path in sync with Docker and engine code.
+  Renaming established directories requires a concrete maintenance benefit and
+  updating imports, tests and docs together.
+- Include what changed, why, checks run, and any unavailable checks in PRs. Do not
+  treat a passing mock/local test as evidence of remote deployment or a wallet fill.

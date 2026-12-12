@@ -1,36 +1,22 @@
-# Real trading: wallet-signed Solana artist tokens
+# Devnet: wallet-signed artist tokens
 
 The next execution mode is **devnet artist-token trading**. Visitors browse freely;
 a wallet is needed when they approve a trade. Existing paper balances never become
 real SOL and are never merged with on-chain balances. The original design remains.
 
-This branch supplies source code and preparation tooling. **No devnet program has
-been deployed or funded, and no real-money mode is enabled.** The bounded program
-has passed a local-validator run with 100 trades and adversarial checks; a real
-devnet wallet trade still needs verification. Devnet uses test tokens with no
-monetary value.
+This repository supplies source code and preparation tooling, not a deployed
+devnet market manifest or evidence of a live wallet trade. Local-validator and
+mocked test coverage do not establish remote deployment. **No real-money mode is
+implemented.** Devnet uses test tokens with no monetary value. The file retains
+its existing path so inbound documentation links continue to work.
 
-## What an exchange company would separate
+## Implemented scope
 
-Coinbase documents a hosted custody model in which it holds private keys for
-customer accounts. Coinbase Prime also exposes multi-person transfer approval
-policies and cold-storage workflows. Those are public product facts, not a claim
-that Coinbase's unpublished internal architecture has been reproduced here.
-
-| Concern | Custodial exchange model | This application's devnet path |
-| --- | --- | --- |
-| Customer authority | Exchange account and custody policies | User wallet signs each trade |
-| Execution | Exchange order execution plus internal account balances | Anchor bonding curve executes atomically on Solana |
-| Assets | Customer assets held by exchange/custodian | User token accounts; program-controlled curve reserve |
-| Server records | Authoritative customer ledger requiring custody reconciliation | Read models/indexed transactions; chain remains settlement source |
-| Withdrawals | Separate custody transfer system and controls | No application withdrawal balance; assets are in the user's wallet/program |
-| Funding | Banking/payment rails and custody operations | Devnet faucet initially; possible provider-hosted onramp later |
-
-Sources: [Coinbase hosted custody](https://help.coinbase.com/en/coinbase/other-topics/legal-policies/what-does-coinbase-do-with-my-digital-assets),
-[Prime approval policies](https://help.coinbase.com/en/prime/securing-your-account/security-settings),
-[Prime cold storage](https://help.coinbase.com/en/prime/trading-and-funding/transfer-funds-between-your-trading-balance-and-vault).
-The choice of a wallet-signed curve is our architectural recommendation. It avoids
-customer custody but still requires secure contract design and authority handling.
+The browser reads Solana accounts and submits wallet-signed bounded trades directly
+to RPC. The Rust paper service is not a custodian, devnet indexer, transaction relay,
+or onramp. It never converts paper cash/positions to chain assets. The manifest
+identifies configured markets; names/symbols in the paper database do not establish
+on-chain ownership. There is no implemented mainnet launch or payment integration.
 
 ## Execution boundary
 
@@ -109,7 +95,7 @@ responses. This deliberately excludes paid/provider endpoints from the first set
 
 ## Explicit devnet deployment and artist registration
 
-These are **later operator actions**, not steps already completed by this branch.
+These are **explicit operator actions**, not automatic setup or test steps.
 Fund only the dedicated devnet payer, artist authority, and fee wallet using the
 [Solana devnet faucet](https://faucet.solana.com/). Check their public addresses with
 `solana-keygen pubkey`. The payer pays deployment/transaction fees, the artist
@@ -179,33 +165,12 @@ built for a changed Vite configuration.
 
 ## Mainnet is a separate launch decision
 
-Before real value is enabled, complete contract review/adversarial testing, define
-secure upgrade/treasury authority custody and recovery, use production/fallback RPC,
-implement transaction reconciliation and incident monitoring, and validate real
-asset addresses. These are engineering recommendations grounded in Solana's
-[production readiness](https://solana.com/developers/docs/tools/production-readiness)
-and [security guidance](https://solana.com/developers/docs/tools/security).
-No public RPC endpoint provides an adequate production service guarantee.
-
-A hosted provider can later fund user wallets with supported assets. Coinbase
-Onramp lists Solana/SOL and offers direct wallet funding, with full-access onboarding
-and location-dependent asset/payment options. It does not automatically support
-our custom artist tokens. [Onramp overview](https://docs.cdp.coinbase.com/onramp/introduction/welcome)
-and [security requirements](https://docs.cdp.coinbase.com/onramp/security-requirements)
-explain the integration boundary; wallet authentication can protect session creation
-without introducing a conventional site password account.
-
-Operating country, customer geography, token rights, artist fundraising terms and
-who controls funds must be settled before a public real-money launch. This project
-has not determined regulatory applicability. FINTRAC describes virtual-currency
-exchange/transfer and crowdfunding business criteria; the CSA says platform models
-and token circumstances affect securities requirements. Noncustodial operation is
-not by itself a legal exemption. US access introduces separate FinCEN and SEC
-analysis, including the SEC's 2026 interpretation. Relevant primary references:
-[FINTRAC](https://fintrac-canafe.canada.ca/msb-esm/msb-eng),
-[CSA](https://www.securities-administrators.ca/investor-tools/crypto-assets/buying-and-selling-crypto-assets/),
-[FinCEN](https://www.fincen.gov/resources/statutes-regulations/guidance/application-fincens-regulations-certain-business-models),
-[SEC](https://www.sec.gov/rules-regulations/2026/03/s7-2026-09).
+Mainnet is outside this implementation. Contract audit, upgrade/fee authority
+management, operational recovery, RPC reliability, asset identity, product rights
+and jurisdiction-specific requirements remain separate launch decisions. This
+guide makes no legal conclusion or vendor integration promise. Changing
+`VITE_TRADING_MODE` does not enable mainnet; network checks reject other genesis
+identities. Keep these boundaries intact during maintenance.
 
 ## Offline validation
 

@@ -11,7 +11,7 @@ No container configuration enables real-money trading or submits Solana transact
 | Develop with Vite hot reload and Rust rebuilds | `make dev` (`compose.dev.yaml`) |
 | Run the full release-style app from source | `make up` (`compose.yaml`) |
 | Deploy a published image with TLS and rate limits | `compose.production.yaml` |
-| Native development without Docker | Root README |
+| Native development without Docker | [Development guide](DEVELOPMENT.md) |
 
 Docker Engine / Docker Desktop with the Compose plugin is required for the container
 commands. Development and local release-style Compose both use port 8080; stop one
@@ -40,6 +40,8 @@ docker compose -f compose.dev.yaml run --rm web npm ci
 Use `make dev-down` to stop. Restarting keeps paper accounts and positions.
 This container path needs no host Rust, Node, Solana CLI, or Anchor installation.
 The separate on-chain staging project still uses its own documented tools.
+For Windows/Linux-container mount preparation, shell line endings and reserved
+host ports, follow [local troubleshooting](DEVELOPMENT.md#troubleshooting).
 
 ## Local release-style image
 
@@ -150,17 +152,9 @@ headers.
 
 ## Configuration and monitoring
 
-| Variable | Purpose |
-| --- | --- |
-| `MTL_IMAGE` | Required published image, preferably `@sha256:...` |
-| `MTL_DOMAIN` | Required public hostname |
-| `ACME_EMAIL` | Required TLS certificate contact |
-| `MTL_DATA_VOLUME` | Named data volume; defaults to `mtl-production-data` |
-| `MTL_MAX_ACCOUNTS` | Paper account ceiling; defaults to 10,000 |
-| `MTL_BIND` | Native binary listen address; image uses `0.0.0.0:8080` |
-| `MTL_DATABASE` | Native database path; image uses `/data/mtl.sqlite3` |
-| `MTL_WEB_DIR` | Native frontend path; image uses `/app/web` |
-| `RUST_LOG` | Structured logging filter |
+The [configuration reference](CONFIGURATION.md) owns variable defaults, native vs
+container scope, Vite build-time settings and test options. The production template
+is `deploy/production.env.example`; never commit its populated copy.
 
 The binary does not automatically read `.env` files. Compose receives production
 values through `--env-file`. Do not commit the real environment file.
@@ -250,9 +244,11 @@ part of these upgrade commands.
 
 The deployment scripts include local unit tests and CI runs configuration validation,
 container startup, browser flows, an online backup, and an isolated restore check.
-Docker was not installed in the authoring environment, so local shell/YAML/backup
-verification is distinct from executing the container stack. A successful CI run or
-host acceptance run is required before treating the image as deployment-verified.
+See [testing](TESTING.md) for reproducible acceptance commands and
+[maintenance review](MAINTENANCE.md) for this review's actual results. A successful
+local development stack does not verify a published image, TLS installation,
+production host, or disaster recovery. Run the full container/restore acceptance
+workflow for each release; do not infer current deployment status from old QA notes.
 
 ## Schema 3 audit migration
 
@@ -270,6 +266,6 @@ remove audit tables to force a downgrade. An integrity failure prevents startup;
 restore a verified backup and compare independently retained checkpoints rather
 than rewriting the chain to silence the failure.
 
-The Docker image definition includes the audit CLI, but this worktree has not been
-published or deployed. Run the existing container CI/restore acceptance workflow
-before rollout. The local Rust tests exercise the CLI directly.
+The Docker image definition includes the audit CLI. Run container/restore acceptance
+before rollout. Local Rust tests exercise the CLI directly; they do not verify
+which image or schema is running on a remote host.
