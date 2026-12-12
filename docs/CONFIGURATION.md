@@ -1,0 +1,82 @@
+# Configuration reference
+
+Defaults below come from the source and checked-in Compose files. Paths in native
+Rust settings resolve relative to the process's working directory. Rust does not
+load dotenv files. Export variables in the shell that starts Cargo, for example
+`MTL_BIND=127.0.0.1:18080 cargo run --locked` on POSIX, or set
+`$env:MTL_BIND='127.0.0.1:18080'` before `cargo run --locked` on PowerShell.
+
+## Rust service runtime
+
+Source: `service/src/main.rs`, `lib.rs`; example: `service/.env.example`.
+
+| Variable | Native default | Meaning |
+| --- | --- | --- |
+| `MTL_BIND` | `127.0.0.1:8080` | Listener; container images use `0.0.0.0:8080` |
+| `MTL_DATABASE` | `mtl.sqlite3` | SQLite file; containers use `/data/mtl.sqlite3`; parent must be writable |
+| `MTL_WEB_DIR` | `../web/dist` | Static SPA directory; runtime image uses `/app/web`; Vite handles development assets |
+| `MTL_MAX_ACCOUNTS` | `10000` | Durable account ceiling, integer 1–10,000; invalid values prevent startup |
+| `RUST_LOG` | `mtl_service=info,tower_http=info` | tracing filter; dev Compose enables debug logging |
+
+Dev Compose explicitly sets the log filter and gets listener/path settings from the
+image. Release/production Compose pass the account cap and log filter. Exporting
+an arbitrary service variable on the host does not automatically forward it into
+a container: change an explicit local Compose override when needed.
+
+## Vite development and browser build
+
+Source: `web/vite.config.js`, `web/src/main.jsx`, `web/src/devnet/config.js`.
+Copy `web/.env.example` to `web/.env.local` for native development and restart Vite.
+`MTL_API_PROXY` is a Node/Vite-process variable; all `VITE_*` values are public in
+the client bundle. Never put private keys or private RPC credentials in them.
+
+| Variable | Default | When read / purpose |
+| --- | --- | --- |
+| `MTL_API_PROXY` | `http://127.0.0.1:8080` | Vite dev-server startup; proxies `/api`, `/healthz`, `/readyz` |
+| `VITE_RPC_URL` | `http://127.0.0.1:8899` | Vite build/dev transform; wallet connection endpoint in paper mode, not paper settlement |
+| `VITE_TRADING_MODE` | paper unless exactly `devnet` | Enables the additional `/devnet` route; paper pages remain available |
+| `VITE_SOLANA_RPC_URL` | `https://api.devnet.solana.com` | Devnet wallet/client endpoint; network identity is verified before signing |
+| `VITE_DEVNET_MANIFEST_URL` | `/devnet-markets.json` | Public verified-market manifest; no example markets are silently substituted |
+
+The dev Compose proxy is `http://api:8080` inside its network. It passes the three
+devnet variables from the host/Compose environment. Its bind-mounted `web/.env.local`
+may also supply Vite values, but explicitly passed environment wins.
+
+The release Dockerfile exposes build arguments for the three devnet variables.
+Changing runtime environment cannot change an already compiled browser bundle.
+`VITE_RPC_URL` is not exposed as a Docker build argument. Copy only the generated
+public devnet manifest into `web/public/`; keep keypairs and private configuration
+out of the image. See [devnet](REAL_TRADING.md) for that explicit operator workflow.
+
+## Production and backup scripts
+
+Use `deploy/production.env.example` with
+`docker compose --env-file deploy/production.env -f compose.production.yaml ...`.
+The actual environment file is ignored. These values configure infrastructure,
+not browser identity or paper account recovery.
+
+| Variable | Default / requirement |
+| --- | --- |
+| `MTL_IMAGE` | Required production image; pin its immutable digest |
+| `MTL_DOMAIN` | Required public hostname for Caddy |
+| `ACME_EMAIL` | Required certificate contact |
+| `MTL_DATA_VOLUME` | `mtl-production-data`; select a new restored volume deliberately |
+| `MTL_COMPOSE_FILE` | Backup/recovery scripts default to `compose.yaml` |
+| `MTL_ENV_FILE` | Unset; optional environment-file path passed by backup/recovery scripts |
+
+Backup scripts target a service named `mtl` (release/production), not the development
+service `api`. Production operational steps are in [deployment](DEPLOYMENT.md).
+
+## Tests and staging
+
+| Variable | Consumer / default |
+| --- | --- |
+| `MTL_TEST_URL` | Paper browser smoke: `http://127.0.0.1:8080`; mocked devnet browser smoke: `http://127.0.0.1:18081` |
+| `MTL_BROWSER_EXECUTABLE` | Optional Chromium-compatible executable path for browser scripts; otherwise Playwright's installed browser |
+| `MTL_QA_OUTPUT` | Mocked devnet screenshots; `test-results/devnet` relative to `web/` |
+| `RPC_URL` | Direct `staging/scenario.js` invocation; `http://127.0.0.1:8899` |
+
+The staging `run.sh` runner always starts its own local validator at port 8899;
+`RPC_URL` is read by the scenario, not the runner's startup/health logic. Leave it
+unset for `npm run e2e`. The dashboard port is 5174. Never point its generated
+identities, airdrops or random scenarios at devnet or mainnet.

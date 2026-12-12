@@ -5,12 +5,15 @@ import {
   Transaction,
   TransactionInstruction,
   VersionedTransaction,
+  SendTransactionError,
 } from '@solana/web3.js';
 
 export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 export const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 export const ASSOCIATED_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 export const UPGRADEABLE_LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
+// These discriminators and layouts mirror the bounded Anchor ABI manually.
+// Contract changes must update this encoder/decoder and its fixture tests together.
 const PROFILE_TAG = [165, 86, 81, 235, 237, 135, 127, 170];
 const BUY_TAG = [34, 39, 248, 194, 140, 154, 2, 184];
 const SELL_TAG = [208, 134, 122, 98, 49, 103, 152, 175];
@@ -384,7 +387,19 @@ export async function submitTrade({
     });
     if (returned !== signature)
       fail('RPC signature mismatch. Check the saved transaction; do not resubmit.');
-  } catch {
+  } catch (error) {
+    // web3.js discards the RPC code. Only the SDK's explicit simulation rejection
+    // is definitive; transport errors and other RPC errors remain uncertain.
+    if (
+      error instanceof SendTransactionError &&
+      error.transactionError.message.startsWith('Transaction simulation failed:')
+    ) {
+      clearPending(storage, manifest, wallet.toBase58(), signature);
+      onPending(null);
+      fail(
+        'The transaction was rejected during preflight. Nothing was broadcast. Refresh the quote to try again.',
+      );
+    }
     // RPC errors can occur after forwarding. Keep the signature and reconcile it.
     return { item, status: 'unknown' };
   }
