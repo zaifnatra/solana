@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { PublicKey, SystemProgram } from '@solana/web3.js';
+import { PublicKey, SystemProgram, SendTransactionError } from '@solana/web3.js';
 import { fixture, memoryStorage } from './devnet-fixtures.mjs';
 import { DEVNET_GENESIS, validateManifest, curveQuote, encodeTrade, decodeMarket, decodeHolding, sol, uint, verifyNetwork, prepareTrade, tradeInstruction, submitTrade, readPending, savePending, clearPending, reconcile, pendingKey, base58, tokenAddress } from '../src/devnet/client.js';
 
@@ -77,6 +77,25 @@ test('signature persists before broadcast; unknown send outcome blocks economic 
 test('RPC returning the wrong signature remains unresolved with locally derived signature',async()=>{
   const {f,args}=await submission();f.connection.sendRawTransaction=async()=>base58(new Uint8Array(64).fill(9));
   const result=await submitTrade(args);assert.equal(result.status,'unknown');assert.equal(result.item.signature,base58(args.quote.transaction.signature));
+});
+
+test('explicit preflight rejection clears pending state and permits a new preview/submission', async () => {
+  const { f, args, storage, persisted } = await submission();
+  f.connection.sendRawTransaction = async () => { throw new SendTransactionError({ action: 'simulate', signature: '', transactionMessage: 'Transaction simulation failed: Blockhash not found' }); };
+  await assert.rejects(submitTrade(args), /rejected during preflight/);
+  assert.equal(readPending(storage, f.manifest, args.wallet.toBase58()), null);
+  assert.equal(persisted(), null);
+  f.connection.sendRawTransaction = async () => base58(args.quote.transaction.signature);
+  assert.equal((await submitTrade(args)).status, 'submitted');
+});
+test('generic RPC errors and lookalike transport messages cannot clear uncertainty', async () => {
+  for (const error of [new SendTransactionError({ action: 'simulate', signature: '', transactionMessage: 'Internal RPC error' }), new Error('Transaction simulation failed: network disconnected')]) {
+    const { f, args, storage } = await submission();
+    f.connection.sendRawTransaction = async () => { throw error; };
+    assert.equal((await submitTrade(args)).status, 'unknown');
+    assert(readPending(storage, f.manifest, args.wallet.toBase58()));
+    await assert.rejects(submitTrade(args), /Resolve the saved/);
+  }
 });
 test('wallet mutation, unexpected instruction, wrong payer and storage failure cannot broadcast',async()=>{
   for(const scenario of ['wallet','instruction','payer','storage','rejection']) {

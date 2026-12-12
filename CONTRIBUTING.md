@@ -27,6 +27,12 @@ CI runs these on every pull request. Run the ones for your change before you pus
 
 The engine checks need Rust, the Solana CLI (2.3.x), and Anchor 0.32.1. See [Run it](README.md#run-it). If you do not have them, CI runs the checks for you.
 
+`npm run test:client` checks paper-client response validation and browser storage.
+
+`npm run test:recovery:browser` checks denied storage and malformed-receipt recovery
+with mocked API responses. Set `MTL_TEST_URL` to a local running frontend, as for
+`test:e2e`. The existing `test:e2e` suite requires a disposable backend database.
+
 ## Where things go
 
 - Engine logic: `engine/programs/sol_proj/src/`. Put pure math in `curve.rs` and add a unit test.
