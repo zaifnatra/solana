@@ -256,6 +256,12 @@ host acceptance run is required before treating the image as deployment-verified
 
 ## Schema 3 audit migration
 
+Schema 4 adds a nullable featured-release reference and artist-page editing. It
+preserves existing artists, releases, trading balances and audit hashes; no release
+is featured automatically. Take a verified backup before upgrading. This revision's
+audit CLI accepts schemas 3 and 4; older service revisions reject schema 4, so a
+rollback requires the compatible pre-upgrade backup in a new volume.
+
 Use the deployment scripts from the same revision as the image. The new runtime
 includes both `mtl-service` and the read-only `mtl-audit` CLI. Backup/restore scripts
 in this revision require that CLI; they are not compatible with older images.

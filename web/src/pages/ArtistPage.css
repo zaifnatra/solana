@@ -26,3 +26,25 @@
   gap: 16px;
   font-size: 0.9rem;
 }
+.artist-featured h2 {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.artist-featured audio {
+  width: 100%;
+  margin-top: 12px;
+}
+.artist-edit-form fieldset {
+  min-width: 0;
+}
+.artist-edit-form input,
+.artist-edit-form textarea,
+.artist-edit-form select {
+  width: 100%;
+  box-sizing: border-box;
+}
+.artist-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}

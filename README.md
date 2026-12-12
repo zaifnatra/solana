@@ -103,6 +103,9 @@ Try Buy on an artist card to create a practice account. Orders have a preview,
 explicit confirmation, and persistent receipts. Wallet shows actual paper
 holdings. Me lets you edit your profile, create a paper artist market, and publish
 releases; follow artists to see their updates in Friends.
+From your artist page, use **Edit artist page** to update your image URL, name,
+genre, biography and links, or feature one of your published releases. Featured
+releases are visible to all visitors; editing requires the owning paper account.
 
 The on-chain engine is a separate development flow requiring Solana CLI 2.3.x
 and Anchor 0.32.1:
