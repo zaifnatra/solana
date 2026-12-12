@@ -1,5 +1,6 @@
-# Alert rules from docs/POSTGRES_MONITORING_PLAN.md section 7. Database, dump and
-# restore-test alerts arrive with phase 4 (#46).
+# Alert rules from docs/POSTGRES_MONITORING_PLAN.md section 7, evaluated in Grafana
+# Cloud (uploaded by ../../sync_grafana_cloud.py). Database, dump and restore-test
+# alerts arrive with phase 4 (#46).
 # severity: critical -> chat + email, repeat 4h; warning -> chat, repeat 24h;
 # watchdog -> external heartbeat only. Routing is in ../../alertmanager/.
 # Annotations are static so `promtool test rules` can match them exactly.
@@ -13,6 +14,16 @@ groups:
         annotations:
           summary: The public /readyz check is failing.
           runbook: deploy/monitoring/README.md#site-down
+
+      # Rules run in Grafana Cloud, so they still run when the app Droplet is down.
+      # No mtl series at all means the Droplet, Docker or the Alloy agent is down.
+      - alert: AppMetricsMissing
+        expr: absent(up{job="mtl"})
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: No metrics from the app Droplet for 5 minutes.
+          runbook: deploy/monitoring/README.md#app-metrics-missing
 
       - alert: TLSCertificateExpiring
         expr: probe_ssl_earliest_cert_expiry{job="blackbox-https"} - time() < 14 * 86400

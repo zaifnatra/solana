@@ -1,158 +1,151 @@
-# Monitoring: Prometheus, Alertmanager and Grafana
+# Monitoring: Grafana Alloy and Grafana Cloud
 
-Phase 1b of the [PostgreSQL and monitoring plan](../../docs/POSTGRES_MONITORING_PLAN.md).
-Prometheus, Alertmanager and Grafana run on a small **monitoring Droplet**. Exporters on
-the **app Droplet** publish metrics only on its private (VPC) address. Nothing here holds
-a secret or a personal value: those live on the Droplets, outside the repository.
+Phase 1b of the [PostgreSQL and monitoring plan](../../docs/POSTGRES_MONITORING_PLAN.md),
+on the free tiers chosen to keep the budget near $27/month. There is no monitoring
+server:
+- one **Grafana Alloy** container on the app Droplet collects metrics and sends them to
+  the **Grafana Cloud free tier**;
+- Grafana Cloud stores the metrics, evaluates the alert rules, routes alerts and hosts
+  the dashboards;
+- two free outside checks watch the watchers: **healthchecks.io** for the alert
+  pipeline, and **UptimeRobot** for the public site.
 
-| What | Where | Port | Reached by |
-| --- | --- | --- | --- |
-| Service metrics (`MTL_METRICS_BIND`), through `metrics-relay` | app | 9464 | Prometheus, over the VPC |
-| node_exporter | app | 9100 | Prometheus, over the VPC |
-| cAdvisor | app | 8081 | Prometheus, over the VPC |
-| Caddy metrics | app | 9180 | Prometheus, over the VPC |
-| Prometheus | monitoring | 9090 | SSH tunnel only (`127.0.0.1`) |
-| Alertmanager | monitoring | 9093 | SSH tunnel only (`127.0.0.1`) |
-| Grafana | monitoring | 3000 | SSH tunnel only (`127.0.0.1`) |
-| Blackbox exporter, node_exporter | monitoring | none | the stack's own network |
+Nothing here holds a secret or a personal value.
+
+| What | How Alloy reaches it |
+| --- | --- |
+| Service metrics (`MTL_METRICS_BIND`, `mtl:9464`) | the internal `backend` network |
+| Caddy metrics (`caddy:9180`, see `deploy/Caddyfile`) | the `proxy` network |
+| Containers (cAdvisor, `cadvisor:8080`) | the internal `monitoring` network |
+| Host CPU, memory, disk | the host's `/proc`, `/sys` and `/`, mounted read-only |
+| Public `/readyz` and TLS expiry | Alloy's blackbox exporter, over the internet |
+
+No port is published on the host. `mtl` keeps no internet egress; only Alloy joins
+the `proxy` network to reach Grafana Cloud.
 
 Files:
-- `compose.yaml`: the monitoring Droplet's stack.
-- `prometheus/`: scrape config, alert rules (`rules/`), and rule tests (`tests/`).
-- `alertmanager/`: the routing template, plus `render.sh`, which fills in four non-secret values at start.
-- `grafana/`: the data source, dashboard provisioning, and three dashboards (service, hosts and containers, edge).
-- `targets.example/`: scrape targets to copy and edit.
-- `agents/metrics-relay.conf`: used by `compose.monitoring-agents.yaml` in the repository root.
+- `alloy/`: the agent configuration and the blackbox module. Allowlists keep only the
+  series the rules and dashboards use, well under the free tier's series limit.
+- `prometheus/`: alert rules (`rules/`) and `promtool` tests (`tests/`).
+- `alertmanager/alertmanager.yml.tmpl`: alert routing, rendered with secrets at upload
+  time only.
+- `grafana/dashboards/`: MTL service, Hosts and containers, Edge and availability.
+- `sync_grafana_cloud.py`: uploads rules, routing and dashboards; `check_dashboards.py`
+  and `test_sync_grafana_cloud.py` run in CI.
 
-CI (`monitoring` job) runs:
-- `promtool check config`, and `promtool test rules` on the rule tests;
-- the blackbox config check;
-- `amtool check-config` on the rendered Alertmanager routing;
+CI's `monitoring` job runs:
+- `promtool check rules` and `promtool test rules`;
+- the sync script's tests, then `amtool check-config` on the rendered routing;
 - the dashboard checker;
-- `docker compose config` on both Compose files and `nginx -t` on the relay;
-- a check that every pinned image exists.
+- the Alloy config: a format check, then a real start, which fails if any component
+  is unhealthy;
+- `docker compose config` on the override, and a check that every pinned image exists.
 
-## Before you start
+## Before you start (phase 0, [#42](https://github.com/zaifnatra/solana/issues/42))
 
-Phase 0 ([#42](https://github.com/zaifnatra/solana/issues/42)) must be done: the
-monitoring Droplet with an attached Volume, Cloud Firewall rules, the alerts chat channel,
-and the external heartbeat check. The app must run an image that includes the
-service metrics listener ([#52](https://github.com/zaifnatra/solana/pull/52)).
-Otherwise the `mtl` target stays down.
+The account owner creates these free accounts and records the non-secret details on #42:
+- **Grafana Cloud** stack, with up to 3 users: the two maintainers and the plan owner.
+- **Discord** webhook for the alerts channel.
+- **healthchecks.io** check: period 5 minutes, grace 5 minutes.
+- **UptimeRobot** HTTPS monitor on `https://MTL_DOMAIN/readyz`, every 5 minutes,
+  emailing the same people.
+- **SMTP relay** on a free tier (for example Brevo or Resend), for critical-alert email.
 
-## App Droplet
+In Grafana Cloud, create:
+- an access-policy token with only `metrics:write`, for the agent;
+- an access-policy token with `rules:read`, `rules:write`, `alerts:read` and
+  `alerts:write`, for the sync script;
+- a service account with the Editor role, and a token for it, for dashboards.
 
-1. Add `MTL_PRIVATE_IP` (the app Droplet's VPC address) to `deploy/production.env`.
-2. Start production together with the agents:
+The app must run an image that includes `MTL_METRICS_BIND` ([#52](https://github.com/zaifnatra/solana/pull/52)).
+
+## App Droplet: start the agent
+
+1. Add `GRAFANA_CLOUD_PROM_URL` and `GRAFANA_CLOUD_PROM_USER` to
+   `deploy/production.env`. They're the remote-write URL and the numeric user from
+   the stack's Prometheus details.
+2. Save the `metrics:write` token as a root-only file. Paste it at the prompt, so it
+   stays out of your shell history:
+
+   ```sh
+   sudo install -d -m 0700 /etc/mtl
+   printf 'token: '; IFS= read -r token
+   printf '%s' "$token" | sudo tee /etc/mtl/grafana_cloud_token > /dev/null; unset token
+   sudo chmod 0444 /etc/mtl/grafana_cloud_token
+   ```
+
+   The directory is root-only. The file is world-readable so the container can read
+   it through its bind mount.
+3. Start production together with the agent:
 
    ```sh
    docker compose --env-file deploy/production.env \
      -f compose.production.yaml -f compose.monitoring-agents.yaml up -d --wait
    ```
 
-   Always pass both files from now on, including for upgrades. Otherwise the
-   agents stop, and `mtl` loses `MTL_METRICS_BIND`.
-3. Cloud Firewall: allow inbound 9464, 9100, 8081 and 9180 **only from the monitoring
-   Droplet** (by tag). The public firewall stays 80/443 (+ SSH from operators).
-4. From the monitoring Droplet, check:
-   `curl -s http://APP_PRIVATE_IP:9464/metrics | head`. From anywhere else, the same
-   request must fail.
+   Always pass both files from now on, including for upgrades. Otherwise the agent
+   stops, and `mtl` loses `MTL_METRICS_BIND`.
+4. In Grafana Cloud's Explore, `up{host="app"}` should show the `mtl`, `caddy`,
+   `cadvisor`, `node` and `blackbox-https` jobs within two minutes.
 
-`mtl` stays on the internal `backend` network with no internet egress; `metrics-relay`
-is the only thing that publishes its metrics port, and serves nothing but `/metrics`.
+## Upload rules, routing and dashboards
 
-## Monitoring Droplet
+Run this from a checkout of the merged commit, on any machine with Docker and
+Python 3, after every change to `deploy/monitoring/`. Keep the values in a private
+file outside the repository (`chmod 600`), and load it with `set -a; . FILE; set +a`.
 
-Install Docker Engine with the Compose plugin, mount the Volume at `/mnt/mtl_monitoring`,
-and check out this repository at the commit you deploy.
-
-```sh
-# Data directories, owned by each image's user.
-sudo install -d -o 65534 -g 65534 /mnt/mtl_monitoring/prometheus /mnt/mtl_monitoring/alertmanager
-sudo install -d -o 472 -g 0 /mnt/mtl_monitoring/grafana
-
-# Configuration outside the repository. Only root can list it; containers read the
-# individual files through bind mounts.
-sudo install -d -m 0700 /etc/mtl-monitoring /etc/mtl-monitoring/secrets
-sudo install -d -m 0755 /etc/mtl-monitoring/targets
-sudo cp deploy/monitoring/monitoring.env.example /etc/mtl-monitoring/monitoring.env
-sudo cp deploy/monitoring/targets.example/*.yml /etc/mtl-monitoring/targets/
-```
-
-Edit `/etc/mtl-monitoring/monitoring.env` (SMTP relay, sender, recipients) and replace
-`10.0.0.2` and `trade.example.com` in the target files. Then create one file per secret.
-Paste each value at the prompt, so it doesn't end up in your shell history:
-
-```sh
-for name in chat_webhook_url smtp_password heartbeat_url grafana_admin_password; do
-  printf '%s: ' "$name"; IFS= read -r value
-  printf '%s' "$value" | sudo tee "/etc/mtl-monitoring/secrets/$name" > /dev/null
-  sudo chmod 0444 "/etc/mtl-monitoring/secrets/$name"
-done
-```
-
-| Secret | Value |
+| Variable | Value |
 | --- | --- |
-| `chat_webhook_url` | The alerts channel's Discord webhook URL |
-| `smtp_password` | The SMTP relay password, for critical-alert email |
-| `heartbeat_url` | The external heartbeat check's ping URL (for example healthchecks.io). Set the check's period to 5 minutes and grace to 5 minutes |
-| `grafana_admin_password` | A long random password for the Grafana `admin` user |
-
-Start the stack:
-
-```sh
-docker compose --env-file /etc/mtl-monitoring/monitoring.env -f deploy/monitoring/compose.yaml up -d
-```
-
-Open the UIs through a tunnel from your own machine:
+| `MIMIR_ADDRESS`, `MIMIR_TENANT_ID` | The stack's Prometheus URL (without `/api/prom/push`) and its numeric user |
+| `MIMIR_ALERTMANAGER_ADDRESS`, `MIMIR_ALERTMANAGER_TENANT_ID` | The stack's Alertmanager URL and its numeric user |
+| `MIMIR_API_KEY` | The rules and alerts access-policy token |
+| `GRAFANA_URL`, `GRAFANA_SA_TOKEN` | `https://YOURSTACK.grafana.net` and the service account token |
+| `CHAT_WEBHOOK_URL` | The Discord webhook URL |
+| `SMTP_SMARTHOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` | The SMTP relay (`host:587`) and its login |
+| `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO` | Sender, and comma-separated recipients (maintainers and plan owner) |
+| `HEARTBEAT_URL` | The healthchecks.io ping URL |
 
 ```sh
-ssh -N -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 -L 9093:127.0.0.1:9093 USER@MONITORING_DROPLET
+python3 deploy/monitoring/sync_grafana_cloud.py
 ```
 
-Then Grafana is at `http://localhost:3000`, under the **MTL Minted** folder;
-Prometheus targets are at `http://localhost:9090/targets`.
+The script:
+- renders the routing into a private temporary directory and deletes it afterwards;
+- passes credentials to `mimirtool` by name, so they don't appear on the command line;
+- uploads the dashboards into the **MTL Minted** folder.
 
-**Using Slack instead of Discord:** replace each `discord_configs` block in
-`alertmanager/alertmanager.yml.tmpl` with `slack_configs`, using
-`api_url_file: /run/secrets/chat_webhook_url` and `channel: '#mtl-alerts'`.
+Dashboards are reviewed like code: change the JSON in a PR, then sync again.
 
-### Changing configuration
-
-- **Target files** in `/etc/mtl-monitoring/targets/` reload by themselves.
-- **Rules or scrape config:** pull the new commit, then run `docker compose ... kill -s SIGHUP prometheus`.
-- **Alertmanager routing or secrets:** run `docker compose ... restart alertmanager`.
-- **Grafana dashboards** are read-only in the UI. Change the JSON in `grafana/dashboards/`, in a PR.
+**Using Slack instead of Discord:** in the template, replace each `discord_configs`
+block with `slack_configs` (`api_url: ${CHAT_WEBHOOK_URL}`, `channel: '#mtl-alerts'`).
 
 ## Alert routing
 
 | Severity | Goes to | Repeats |
 | --- | --- | --- |
-| `critical` | Chat channel and email | Every 4 hours until resolved |
-| `warning` | Chat channel, grouped by alert name | Every 24 hours |
-| `watchdog` | External heartbeat check only | Every minute; the check emails if it stops |
+| `critical` | Chat and email | Every 4 hours until resolved |
+| `warning` | Chat, grouped by alert name | Every 24 hours |
+| `watchdog` | healthchecks.io only | Every minute; healthchecks.io emails if it stops |
 
-DigitalOcean's own alert policies (Droplet CPU, memory and disk) and the billing alert
-are set in the control panel in phase 0. They still work when this Droplet is down.
+UptimeRobot, DigitalOcean's alert policies and the billing alert email on their own,
+independently of Grafana Cloud.
 
 ## Drill
 
 Do this once after setup, and again after any routing change. Record the result on
-[#44](https://github.com/zaifnatra/solana/issues/44).
+[#55](https://github.com/zaifnatra/solana/issues/55). Don't fill the production disk:
+the disk alerts are covered by the rule tests.
 
-1. **Warning:** stop the service, using both Compose files:
+1. **Service down:** stop the service, using both Compose files:
    `docker compose ... stop mtl`.
-   - After 5 minutes, `TargetDown` for `mtl` posts in chat.
-   - After 2 minutes, `SiteDown` is critical and also emails.
-   - Start the service again; both resolve.
-2. **Disk:** on the monitoring Droplet, fill a test file until the root filesystem is
-   over 90%, for example
-   `fallocate -l NNG /var/tmp/fill` (compute the size from `df -h /`).
-   - After 15 minutes, expect `DiskFilling` only if usage is between 80% and 90%.
-   - Over 90%, expect `DiskFull` (critical) after 5 minutes.
-   - Delete the file afterwards.
-3. **Heartbeat:** stop Alertmanager for longer than the check's period plus grace
-   (`docker compose ... stop alertmanager`). The heartbeat service emails. Start it again.
+   - Within about 5 minutes, `TargetDown` posts in chat.
+   - `SiteDown` is critical and also emails.
+   - UptimeRobot emails separately.
+   - Start the service again; everything resolves.
+2. **Agent down:** run `docker compose ... stop alloy`. After about 5 minutes,
+   `AppMetricsMissing` is critical (chat and email). Start it again.
+3. **Heartbeat:** in Grafana Cloud's Alertmanager, add a 20-minute silence for
+   `alertname="Watchdog"`. healthchecks.io emails. Remove the silence.
 
 ## Runbook
 
@@ -160,9 +153,16 @@ Do this once after setup, and again after any routing change. Record the result 
 
 The public `/readyz` check has failed for 2 minutes.
 1. Check `docker compose ... ps` on the app Droplet.
-2. Check `curl -s http://127.0.0.1:8080/readyz` from inside the gateway container.
-3. Check the logs of `caddy`, `gateway` and `mtl`.
-4. If storage is the cause, follow [Backup and recovery](../../docs/DEPLOYMENT.md#backup-and-recovery).
+2. Check the logs of `caddy`, `gateway` and `mtl`.
+3. If storage is the cause, follow [Backup and recovery](../../docs/DEPLOYMENT.md#backup-and-recovery).
+
+### App metrics missing
+
+Grafana Cloud has received no `mtl` metrics for 5 minutes.
+- **Droplet unreachable:** check the DigitalOcean console. UptimeRobot will usually have
+  emailed too.
+- **Droplet up:** check `docker compose ... ps` and `logs alloy`. A rejected token
+  shows as 401 errors in Alloy's logs.
 
 ### TLS certificate expiring
 
@@ -171,10 +171,11 @@ Caddy renews certificates by itself well before 14 days. If this fires, look at 
 
 ### Target down
 
-Prometheus can't scrape a target for 5 minutes.
-1. Check the target's error at `/targets`.
-2. Usually the cause is a stopped container, or an app started without `compose.monitoring-agents.yaml`.
-3. Otherwise check the firewall, or a changed private IP in a target file.
+Alloy can't scrape a target for 5 minutes.
+1. Check the `job` label.
+2. Usually the cause is a stopped container, or production started without
+   `compose.monitoring-agents.yaml`.
+3. Check `docker compose ... logs alloy`.
 
 ### High error rate
 
@@ -201,9 +202,11 @@ Check `df -h` and `docker system df`. Common causes:
 - old images: run `docker image prune` after confirming the rollback image is kept;
 - backups.
 
-Grow the Volume if the data is legitimate.
+Resize the Droplet's disk if the data is legitimate.
 
 ### Watchdog
 
-This one isn't a problem: it always fires so that the heartbeat keeps arriving. If the
-heartbeat service emails, the monitoring Droplet, Prometheus or Alertmanager is down.
+This one isn't a problem: it always fires so that the heartbeat keeps arriving. If
+healthchecks.io emails, the alert pipeline itself is broken. Check:
+- that a silence or a sync didn't remove the heartbeat route;
+- [Grafana Cloud's status page](https://status.grafana.com/).

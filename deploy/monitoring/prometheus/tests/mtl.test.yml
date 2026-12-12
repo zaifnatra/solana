@@ -25,6 +25,36 @@ tests:
               summary: The public /readyz check is failing.
               runbook: deploy/monitoring/README.md#site-down
 
+  - name: app metrics missing fires when the agent stops sending
+    interval: 1m
+    input_series:
+      # Two samples, then nothing: the agent or Droplet stopped at 1m.
+      - series: 'up{job="mtl",host="app",instance="mtl:9464"}'
+        values: '1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AppMetricsMissing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: AppMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: mtl
+            exp_annotations:
+              summary: No metrics from the app Droplet for 5 minutes.
+              runbook: deploy/monitoring/README.md#app-metrics-missing
+
+  - name: app metrics present means no alert
+    interval: 1m
+    input_series:
+      - series: 'up{job="mtl",host="app",instance="mtl:9464"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AppMetricsMissing
+        exp_alerts: []
+
   - name: error rate needs both a high ratio and real traffic
     interval: 1m
     input_series:

@@ -1,4 +1,0 @@
-# Copy to /etc/mtl-monitoring/targets/ and replace 10.0.0.2 with the app
-# Droplet's private (VPC) address. Prometheus rereads these files on change.
-- targets: [10.0.0.2:9464]
-  labels: {host: app}
