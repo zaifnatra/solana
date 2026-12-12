@@ -168,5 +168,23 @@ export async function runSecurityScenario(s) {
     assert.equal(trade.data.amount.toString(), '10');
     assert.equal(trade.data.totalLamports.toString(), '52500000');
     checks.structuredTradeEvent = true;
+
+    // The buyer pays cost plus fee into the profile in one transfer, and the
+    // program then moves the fee to the platform. Check the split on this one buy,
+    // so a settlement regression fails here and not only in the end-of-run totals.
+    const { grossLamports, feeLamports, totalLamports } = trade.data;
+    assert.equal(
+        grossLamports.add(feeLamports).toString(), totalLamports.toString(),
+        'event gross plus fee must equal its total',
+    );
+    assert.equal(
+        String(buy.reserveDelta), grossLamports.toString(),
+        'artist profile must keep exactly the cost of the first buy',
+    );
+    assert.equal(
+        String(buy.feeDelta), feeLamports.toString(),
+        'platform wallet must receive exactly the fee of the first buy',
+    );
+    checks.buyFeeSettlementSplit = true;
     return { pass: Object.values(checks).every(Boolean), checks };
 }
