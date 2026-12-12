@@ -169,6 +169,13 @@ docker compose --env-file deploy/production.env -f compose.production.yaml exec 
   curl --fail --silent http://127.0.0.1:8080/metrics
 ```
 
+Prometheus, Alertmanager and Grafana run on a separate monitoring Droplet. Start
+production with `-f compose.production.yaml -f compose.monitoring-agents.yaml` to add
+host and container exporters and to publish the service's metrics port
+(`MTL_METRICS_BIND`) on the private VPC address only. Setup, alert routing, the
+alert drill and a runbook for each alert are in
+[deploy/monitoring/README.md](../deploy/monitoring/README.md).
+
 Gateway logs exclude query strings and authorization headers. The service uses
 structured logs. TLS headers allow HTTPS image/audio previews and wallet/RPC
 connections; tighten their allowlists if you restrict the accepted media providers.

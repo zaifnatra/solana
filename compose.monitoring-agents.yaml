@@ -1,0 +1,74 @@
+# App Droplet monitoring agents. Use together with the production file:
+#   docker compose --env-file deploy/production.env \
+#     -f compose.production.yaml -f compose.monitoring-agents.yaml up -d --wait
+# Every port is published only on MTL_PRIVATE_IP (the VPC address); the Cloud
+# Firewall must also allow these ports only from the monitoring Droplet.
+# See deploy/monitoring/README.md. Needs a service image with MTL_METRICS_BIND (#52).
+services:
+  mtl:
+    environment:
+      MTL_METRICS_BIND: 0.0.0.0:9464
+
+  # Caddy serves its own metrics on :9180 (see deploy/Caddyfile).
+  caddy:
+    ports:
+      - "${MTL_PRIVATE_IP:?Set MTL_PRIVATE_IP to the app Droplet's VPC address}:9180:9180"
+
+  metrics-relay:
+    image: nginx:1.28-alpine
+    entrypoint: [nginx, -g, "daemon off;"]
+    user: "101:101"
+    cap_drop: [ALL]
+    volumes:
+      - ./deploy/monitoring/agents/metrics-relay.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      proxy:
+        ipv4_address: 172.30.251.12
+      backend:
+    ports:
+      - "${MTL_PRIVATE_IP:?Set MTL_PRIVATE_IP}:9464:9464"
+    depends_on:
+      mtl:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=4m,noexec,nosuid
+    security_opt: [no-new-privileges:true]
+    mem_limit: 32m
+    cpus: 0.25
+    pids_limit: 16
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=${MTL_PRIVATE_IP:?Set MTL_PRIVATE_IP}:9100
+    network_mode: host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 32m
+    cpus: 0.25
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    command: [--docker_only=true, --housekeeping_interval=30s]
+    ports:
+      - "${MTL_PRIVATE_IP:?Set MTL_PRIVATE_IP}:8081:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    devices:
+      - /dev/kmsg
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 0.25

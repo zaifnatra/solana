@@ -1,0 +1,2 @@
+- targets: [10.0.0.2:9100]
+  labels: {host: app}

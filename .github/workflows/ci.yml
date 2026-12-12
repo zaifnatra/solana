@@ -94,6 +94,55 @@ jobs:
       - if: always()
         run: docker compose down
 
+  monitoring:
+    runs-on: ubuntu-latest
+    env:
+      PROMETHEUS_IMAGE: prom/prometheus:v3.5.0
+      ALERTMANAGER_IMAGE: prom/alertmanager:v0.28.1
+      BLACKBOX_IMAGE: prom/blackbox-exporter:v0.26.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prometheus config, alert rules and rule tests
+        run: |
+          docker run --rm -v "$PWD/deploy/monitoring/prometheus:/etc/prometheus:ro" \
+            -v "$PWD/deploy/monitoring/targets.example:/etc/mtl-monitoring/targets:ro" \
+            --entrypoint promtool "$PROMETHEUS_IMAGE" check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/deploy/monitoring/prometheus:/etc/prometheus:ro" -w /etc/prometheus/tests \
+            --entrypoint promtool "$PROMETHEUS_IMAGE" test rules mtl.test.yml
+      - name: Blackbox exporter config
+        run: |
+          docker run --rm -v "$PWD/deploy/monitoring/prometheus/blackbox.yml:/etc/blackbox/blackbox.yml:ro" \
+            "$BLACKBOX_IMAGE" --config.file=/etc/blackbox/blackbox.yml --config.check
+      - name: Alertmanager routing renders and passes amtool
+        run: |
+          sh -n deploy/monitoring/alertmanager/render.sh
+          mkdir -p /tmp/am-secrets
+          for name in chat_webhook_url smtp_password heartbeat_url; do echo "https://example.test/$name" > "/tmp/am-secrets/$name"; done
+          docker run --rm -e SMTP_SMARTHOST=smtp.example.test:587 -e SMTP_USERNAME=alerts@example.test \
+            -e ALERT_EMAIL_FROM=alerts@example.test -e "ALERT_EMAIL_TO=a@example.test, b@example.test" -e RENDER_ONLY=1 \
+            -v "$PWD/deploy/monitoring/alertmanager:/etc/alertmanager:ro" -v /tmp/am-secrets:/run/secrets:ro \
+            --entrypoint /bin/sh "$ALERTMANAGER_IMAGE" -c 'sh /etc/alertmanager/render.sh && amtool check-config /tmp/alertmanager.yml'
+      - name: Grafana dashboards
+        run: python3 deploy/monitoring/check_dashboards.py
+      - name: Compose files, relay config and pinned images
+        run: |
+          mkdir -p /tmp/mon/secrets /tmp/mon/targets
+          for name in chat_webhook_url smtp_password heartbeat_url grafana_admin_password; do echo placeholder > "/tmp/mon/secrets/$name"; done
+          export MON_CONFIG_DIR=/tmp/mon MON_DATA_DIR=/tmp/mon/data SMTP_SMARTHOST=smtp.example.test:587 SMTP_USERNAME=a \
+            ALERT_EMAIL_FROM=a@example.test ALERT_EMAIL_TO=a@example.test \
+            MTL_IMAGE=mtl:ci MTL_DOMAIN=example.test ACME_EMAIL=test@example.test MTL_PRIVATE_IP=10.0.0.2
+          docker compose -f deploy/monitoring/compose.yaml config --quiet
+          docker compose -f compose.production.yaml -f compose.monitoring-agents.yaml config --quiet
+          docker run --rm --user 101:101 --read-only --cap-drop ALL --tmpfs /tmp:size=4m,noexec,nosuid \
+            -v "$PWD/deploy/monitoring/agents/metrics-relay.conf:/etc/nginx/nginx.conf:ro" \
+            --entrypoint nginx nginx:1.28-alpine -t
+          images=$( { docker compose -f deploy/monitoring/compose.yaml config --images
+                      docker compose -f compose.production.yaml -f compose.monitoring-agents.yaml config --images; } \
+                    | sort -u | grep -v '^mtl:ci$')
+          for image in $images; do
+            docker manifest inspect "$image" > /dev/null || { echo "Pinned image not found: $image"; exit 1; }
+          done
+
   web:
     runs-on: ubuntu-latest
     defaults:

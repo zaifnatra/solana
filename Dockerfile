@@ -17,6 +17,8 @@ FROM ${RUST_IMAGE} AS rust-build
 WORKDIR /app
 COPY service/ service/
 COPY engine/programs/sol_proj/src/curve.rs engine/programs/sol_proj/src/curve.rs
+# Reported as mtl_build_info{revision}. The image workflow passes the commit SHA.
+ARG MTL_BUILD_REVISION=unknown
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     cargo test --locked --manifest-path service/Cargo.toml \
