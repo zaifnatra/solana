@@ -225,8 +225,8 @@ pub fn page(db: &Connection, account: &str, after: u64, through: u64) -> AuditRe
 /// Verify against receipt rows as well as the hash links. Call inside a snapshot.
 pub fn check_database(db: &Connection) -> AuditResult<()> {
     let version: u32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if !(3..=4).contains(&version) {
-        return Err("audit verification requires database schema 3 or 4".into());
+    if !(3..=5).contains(&version) {
+        return Err("audit verification requires database schema 3 through 5".into());
     }
     let trades: u64 = db.query_row("SELECT COUNT(*) FROM trades", [], |r| r.get(0))?;
     let entries: u64 = db.query_row("SELECT COUNT(*) FROM trade_audit", [], |r| r.get(0))?;

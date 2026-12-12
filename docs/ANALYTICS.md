@@ -2,8 +2,9 @@
 
 This is the implementation plan for a read-only analytics section. It does not
 change the settlement path or claim that paper trades are on-chain trades. The
-current service has SQLite receipts, audit entries, follows, and releases, but
-no event stream, Kafka broker, Flink job, or analytics read model.
+service has SQLite receipts, audit entries, follows, and releases. Schema 5
+also stores a paper-trade outbox; a Kafka relay, broker, Flink job, and analytics
+read model are still planned.
 
 ## Product contract
 
