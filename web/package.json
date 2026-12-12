@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test:e2e": "node scripts/browser-smoke.mjs",
+    "test:artist:browser": "node scripts/artist-browser.mjs",
     "format": "prettier --write src vite.config.js",
     "format:check": "prettier --check src vite.config.js",
     "test:devnet": "node --test tests/devnet.test.mjs",

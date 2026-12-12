@@ -19,13 +19,18 @@ CI runs these on every pull request. Run the ones for your change before you pus
 | Change | Command |
 |---|---|
 | Documentation | `python3 scripts/check-docs.py` (offline local-link and anchor check) |
-| `web/` | In `web/`: `npm run lint`, `npm run build`, `npm run test:devnet` |
+| `web/` | In `web/`: `npm run lint`, `npm run build`, `npm run test:client`, `npm run test:devnet` |
 | `service/` | `cd service && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked` |
 | Browser/API integration | Start a disposable paper service, then `cd web && npx playwright install chromium && npm run test:e2e` |
 | Deployment/recovery | `python3 -m unittest discover -s deploy -p "test_*.py"`, then container and restore checks in [DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | `engine/` or `staging/` | `cd engine && cargo test`, then `cd staging && npm run e2e` |
 
 The engine checks need Rust, the Solana CLI (2.3.x), and Anchor 0.32.1. See [Run it](README.md#run-it). If you do not have them, CI runs the checks for you.
+
+After artist-page API/UI changes, run `npm run test:artist:browser` in `web/`
+against a disposable service (`MTL_TEST_URL`, as for `test:e2e`). It covers editing,
+validation, featured-release selection/clearing, reload persistence, anonymous
+viewing and responsive layouts. It creates paper accounts and releases.
 
 `npm run test:client` checks paper-client response validation and browser storage.
 

@@ -183,7 +183,7 @@ fn missing_receipt_and_schema_newer_than_service_are_rejected() {
     db.execute("DELETE FROM trades WHERE id='trade-1'", [])
         .unwrap();
     assert!(audit::check_database(&db).is_err());
-    db.execute_batch("PRAGMA user_version=4").unwrap();
+    db.execute_batch("PRAGMA user_version=5").unwrap();
     assert!(AppState::open(path, 100).is_err());
 }
 #[test]

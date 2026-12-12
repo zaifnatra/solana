@@ -2,7 +2,7 @@
 use super::*;
 use axum::extract::Path;
 
-const ARTIST_SELECT: &str = "SELECT a.symbol,m.name,a.username,m.genre,a.description,a.bio,a.image_url,a.website_url,a.music_url,a.is_demo,m.supply,m.reserve,(SELECT COUNT(*) FROM follows f WHERE f.symbol=a.symbol),EXISTS(SELECT 1 FROM follows f WHERE f.symbol=a.symbol AND f.account_id=?1),a.owner_id FROM artists a JOIN markets m USING(symbol)";
+const ARTIST_SELECT: &str = "SELECT a.symbol,m.name,a.username,m.genre,a.description,a.bio,a.image_url,a.website_url,a.music_url,a.is_demo,m.supply,m.reserve,(SELECT COUNT(*) FROM follows f WHERE f.symbol=a.symbol),EXISTS(SELECT 1 FROM follows f WHERE f.symbol=a.symbol AND f.account_id=?1),a.owner_id,a.featured_release_id FROM artists a JOIN markets m USING(symbol)";
 const ARTIST_ORDER: &str = " ORDER BY CASE a.symbol WHEN 'KINJI' THEN 0 WHEN 'KAYTRA' THEN 1 WHEN 'LEAN' THEN 2 WHEN 'TECCA' THEN 3 WHEN 'BLUE' THEN 4 ELSE 5 END, a.created_at DESC,a.symbol";
 
 #[derive(Serialize)]
@@ -23,6 +23,7 @@ struct Artist {
     follower_count: u64,
     following: bool,
     owner_id: Option<String>,
+    featured_release_id: Option<String>,
 }
 fn artist_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Artist> {
     let supply = r.get(10)?;
@@ -43,6 +44,7 @@ fn artist_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Artist> {
         follower_count: r.get(12)?,
         following: r.get(13)?,
         owner_id: r.get(14)?,
+        featured_release_id: r.get(15)?,
     })
 }
 fn artist(db: &Connection, symbol: &str, viewer: Option<&str>) -> Result<Artist> {
@@ -117,11 +119,12 @@ pub(super) async fn detail(
                 "{RELEASE_SELECT} WHERE r.symbol=?1 ORDER BY r.rowid DESC LIMIT 100"
             ))?;
             let releases = stmt
-                .query_map([symbol], release_row)?
+                .query_map([&symbol], release_row)?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
-            Ok(Json(
-                json!({"artist":artist,"releases":releases,"mode":"paper"}),
-            ))
+            let featured = artist.featured_release_id.as_ref().map(|id| {
+                db.query_row(&format!("{RELEASE_SELECT} WHERE r.id=?1 AND r.symbol=?2"), params![id, symbol], release_row)
+            }).transpose()?;
+            Ok(Json(json!({"artist":artist,"releases":releases,"featured_release":featured,"mode":"paper"})))
         })
         .await
 }
@@ -342,6 +345,57 @@ pub(super) async fn register(
 #[serde(deny_unknown_fields)]
 pub(super) struct FollowInput {
     following: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ArtistUpdate {
+    name: String,
+    genre: String,
+    description: String,
+    bio: String,
+    image_url: String,
+    website_url: String,
+    music_url: String,
+    featured_release_id: Option<String>,
+}
+
+pub(super) async fn update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(symbol): Path<String>,
+    Json(mut input): Json<ArtistUpdate>,
+) -> Result<Json<Value>> {
+    let hash = token_hash(&headers)?;
+    input.name = clean_text(&input.name, 80, true, false)?;
+    input.genre = clean_text(&input.genre, 40, true, false)?;
+    input.description = clean_text(&input.description, 300, true, true)?;
+    input.bio = clean_text(&input.bio, 1500, false, true)?;
+    input.image_url = clean_url(&input.image_url, true)?;
+    if input.image_url.is_empty() {
+        input.image_url = "/images/user_profile.webp".into();
+    }
+    input.website_url = clean_url(&input.website_url, false)?;
+    input.music_url = clean_url(&input.music_url, false)?;
+    state.run(move |db| {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (id, _) = authenticate(&tx, &hash)?;
+        let current = artist(&tx, &symbol, Some(&id))?;
+        if current.owner_id.as_deref() != Some(&id) {
+            return Err(ApiError(StatusCode::FORBIDDEN, "Only the artist owner can edit this page"));
+        }
+        if let Some(release_id) = &input.featured_release_id {
+            let belongs: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM releases WHERE id=?1 AND symbol=?2)", params![release_id, symbol], |r| r.get(0))?;
+            if !belongs { return Err(invalid("Choose a published release from this artist")); }
+        }
+        // Keep the original registration payload intact for lost-response retries.
+        // Symbols, ownership, supply, reserves and receipts cannot be edited here.
+        tx.execute("UPDATE markets SET name=?1,genre=?2 WHERE symbol=?3", params![input.name, input.genre, symbol])?;
+        tx.execute("UPDATE artists SET description=?1,bio=?2,image_url=?3,website_url=?4,music_url=?5,featured_release_id=?6 WHERE symbol=?7", params![input.description,input.bio,input.image_url,input.website_url,input.music_url,input.featured_release_id,symbol])?;
+        let result = artist(&tx, &symbol, Some(&id))?;
+        tx.commit()?;
+        Ok(Json(json!({"artist":result,"mode":"paper"})))
+    }).await
 }
 pub(super) async fn follow(
     State(state): State<AppState>,
