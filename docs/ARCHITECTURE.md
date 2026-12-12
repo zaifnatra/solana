@@ -19,8 +19,9 @@ proxies API calls to Rust; production does not run Vite. See
 
 ## Browser and process lifecycle
 
-`web/src/main.jsx` installs wallet/connection providers and mounts the React app.
-`App.jsx` supplies routing and `TradingProvider`. Public discovery works without
+`web/src/main.jsx` mounts the React app. `App.jsx` supplies routing and
+`TradingProvider`, and lazy-loads each page. Wallet providers load only with
+`/devnet` or a wallet prompt (`components/WalletProviders.jsx`). Public discovery works without
 an account; account creation is an explicit action that returns a bearer token.
 Routes `/`, `/artists/:symbol`, `/profile`, `/friends` and `/my-tokens` use the
 paper API. `/devnet` is added only when the compiled configuration enables it.
@@ -32,9 +33,20 @@ changes; localStorage events synchronize identity across tabs. Route state is
 remounted on token changes. Discovery filters live in URL parameters and execute
 in the browser over the downloaded artist list.
 
-The raw paper credential is in localStorage. Pending paper order bodies are in
-per-tab sessionStorage and survive a reload in that tab; closing the tab loses
-that recovery record. Devnet uses separate wallet/program-scoped localStorage
+The raw paper credential is in localStorage. A paper order whose result is unknown
+is kept in per-tab sessionStorage (`engine/pending.js`) and survives a reload in
+that tab; closing the tab loses that recovery record. The record is not keyed by
+the token. It holds the order body, the credential it was sent with and, once
+`GET /account` returns it, the `account_id`.
+
+When the token changes, the pending order stays, and no new order starts until
+its result is known. That covers another tab creating or switching an account,
+and a token that is cleared. Recovery replays the exact original body and
+idempotency key with the original credential, so it always goes to the account
+that placed it. If that credential gets `401` with `code: "token_moved"`, the
+same body is replayed with the current credential only when the current account
+id matches. Otherwise the order stays stored. A record from before this change,
+keyed by the token, moves to the new key the first time that token loads. Devnet uses separate wallet/program-scoped localStorage
 records and Web Locks. Neither mechanism supplies cross-device recovery.
 
 On the service side, `main.rs` reads environment, initializes/migrates/checks SQLite,

@@ -1,13 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { formatSol, getQuote, placeOrder, validQuantity } from '../engine';
+import { formatSol, getQuote, validQuantity } from '../engine';
 import { useTrading } from '../state/TradingContext';
 import GlassDialog from './GlassDialog';
 import './TradeDialog.css';
 
 export default function TradeDialog({ intent }) {
-  const { token, createAccount, account, pending, storePending, reload, setTradeIntent } =
-    useTrading();
+  const {
+    token,
+    createAccount,
+    account,
+    pending,
+    storePending,
+    submitPending,
+    reload,
+    setTradeIntent,
+  } = useTrading();
   const navigate = useNavigate();
   const quantityId = useId();
   const [amount, setAmount] = useState(String(intent.quantity));
@@ -97,19 +105,21 @@ export default function TradeDialog({ intent }) {
         expires_at: quote.expires_at,
         idempotency_key: crypto.randomUUID(),
       };
-      storePending(order);
-      const result = await placeOrder(token, order);
+      // A retry keeps the stored record, which holds the credential the order was first sent with.
+      if (!pending) storePending(order);
+      // Sends the stored body with the credential it was stored under; see engine/pending.js.
+      const result = await submitPending();
       storePending(null);
       setReceipt(result);
       setQuote(null);
       reload();
     } catch (failure) {
-      if (failure.status && failure.status < 500) {
+      if (failure.status && failure.status < 500 && !failure.keepPending) {
         storePending(null);
         setQuote(null);
       }
       setError(
-        failure.status
+        failure.status || failure.keepPending || failure.notSent
           ? failure.message
           : 'Order status is unknown. Check the same order to retrieve its receipt safely.',
       );

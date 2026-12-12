@@ -6,10 +6,13 @@ import {
   getArtists,
   getOrders,
   getProfile,
+  placeOrder,
   readPending,
+  readPendingRecord,
   readToken,
   savePending,
   saveToken,
+  sendPending,
   tokenStorageKey,
 } from '../engine';
 import { TradingContext } from './TradingContext';
@@ -25,9 +28,11 @@ export default function TradingProvider({ children }) {
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
   const [tradeIntent, setTradeIntent] = useState(null);
+  // One unresolved order per tab, kept across token changes until its result is known.
   const [pending, setPending] = useState(() => readPending(readToken()));
   const creating = useRef(null);
   const tokenRef = useRef(token);
+  const accountIdRef = useRef(null);
   // An old identity's in-flight request may resolve after another tab switches
   // accounts. Epoch checks prevent that response from repopulating private state.
   const identityEpoch = useRef(0);
@@ -42,17 +47,24 @@ export default function TradingProvider({ children }) {
     setOrders([]);
     setProfile(null);
     setOwnArtist(null);
-    setPending(readPending(next));
+    accountIdRef.current = null;
     setLoading(true);
     setError('');
     if (!keepIntent) setTradeIntent(null);
   }, []);
-  const storePending = useCallback(
-    (order) => {
-      savePending(token, order);
-      if (tokenRef.current === token) setPending(order);
-    },
-    [token],
+  const storePending = useCallback((order) => {
+    savePending(tokenRef.current, order, accountIdRef.current);
+    setPending(order);
+  }, []);
+  const submitPending = useCallback(
+    () =>
+      sendPending(
+        readPendingRecord(tokenRef.current) ||
+          // Storage lost the record but this tab still holds the order: send it as before.
+          (pending && { order: pending, token: tokenRef.current, account_id: null }),
+        { token: tokenRef.current, accountId: accountIdRef.current, place: placeOrder },
+      ),
+    [pending],
   );
   const createAccount = useCallback(async () => {
     if (tokenRef.current) return tokenRef.current;
@@ -103,6 +115,7 @@ export default function TradingProvider({ children }) {
         if (!isCurrent()) return;
         setArtists(list.artists);
         setAccount(wallet);
+        accountIdRef.current = typeof wallet?.account_id === 'string' ? wallet.account_id : null;
         setOrders(history?.orders || []);
         setProfile(identity?.profile || null);
         setOwnArtist(identity?.artist || null);
@@ -154,6 +167,7 @@ export default function TradingProvider({ children }) {
         setTradeIntent,
         pending,
         storePending,
+        submitPending,
       }}
     >
       {children}
