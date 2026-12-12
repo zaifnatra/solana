@@ -6,8 +6,9 @@ Grafana monitoring. It was written against `main` at `6807054` (schema 5).
 
 This reverses a documented decision: [DigitalOcean plan](DIGITALOCEAN_PLAN.md),
 [database](DATABASE.md), the [profiles plan](PROFILES_PLAN.md) and
-[analytics](ANALYTICS.md) all assume one SQLite file on one host. A maintainer must
-approve the move before any service code changes (see [Before starting](#before-starting)).
+[analytics](ANALYTICS.md) all assume one SQLite file on one host. Moving off SQLite
+was approved on 2026-12-12 ([#39](https://github.com/zaifnatra/solana/issues/39)).
+The other decisions in [Before starting](#before-starting) are still open.
 
 ## 1. Goals and non-goals
 
@@ -357,10 +358,19 @@ Phase 1 and phase 3 can run in parallel. Phase 1 doesn't touch storage code.
 
 ## Before starting
 
-These need answers from the owner or maintainers before phase 0. See the open
-questions in the PR or issue that introduces this plan.
+These need answers before phase 0. Discussion and proposed defaults are in
+[#39](https://github.com/zaifnatra/solana/issues/39).
 
-1. Maintainer approval to move off SQLite, since it reverses the documented design.
+| # | Decision | Status |
+| --- | --- | --- |
+| 1 | Move off SQLite, reversing the documented design | **Approved** by Derick12345678, 2026-12-12 |
+| 2 | Self-managed PostgreSQL or Managed PostgreSQL | Open; a default is proposed in #39 |
+| 3 | Budget, RPO and RTO | Open; a default is proposed in #39 |
+| 4 | Where alerts go and who receives them | Open; a default is proposed in #39 |
+
+Details:
+
+1. Moving off SQLite reverses the documented design. Approved.
 2. Self-managed PostgreSQL on a Droplet (this plan) or DigitalOcean Managed
    PostgreSQL, which includes backups and PITR and costs more per month.
 3. Monthly budget, and acceptable data loss and downtime targets (RPO/RTO).
