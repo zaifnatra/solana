@@ -1,4 +1,4 @@
-use mtl_service::{AppState, router};
+use mtl_service::{AppState, metrics_router, router};
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;
 
@@ -24,6 +24,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let state = AppState::open(database, max_accounts)
         .map_err(|e| format!("Storage initialization failed: {e:?}"))?;
+    // Optional private listener for Prometheus. Bind it to an address that only the
+    // monitoring network can reach; the public port keeps its own `/metrics` route.
+    if let Ok(metrics_bind) = std::env::var("MTL_METRICS_BIND") {
+        let listener = tokio::net::TcpListener::bind(&metrics_bind).await?;
+        tracing::info!(address=%metrics_bind, "metrics listener started");
+        let metrics_app = metrics_router(state.clone());
+        tokio::spawn(async move {
+            if let Err(error) = axum::serve(listener, metrics_app).await {
+                tracing::error!(%error, "metrics listener stopped");
+            }
+        });
+    }
     let app = router(state).fallback_service(
         ServeDir::new(&web_dir).not_found_service(ServeFile::new(format!("{web_dir}/index.html"))),
     );

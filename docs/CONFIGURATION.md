@@ -16,6 +16,7 @@ Source: `service/src/main.rs`, `lib.rs`; example: `service/.env.example`.
 | `MTL_DATABASE` | `mtl.sqlite3` | SQLite file; containers use `/data/mtl.sqlite3`; parent must be writable |
 | `MTL_WEB_DIR` | `../web/dist` | Static SPA directory; runtime image uses `/app/web`; Vite handles development assets |
 | `MTL_MAX_ACCOUNTS` | `10000` | Durable account ceiling, integer 1–10,000; invalid values prevent startup |
+| `MTL_METRICS_BIND` | unset (off) | Optional second listener serving only `/metrics`, for a private Prometheus scrape (for example `0.0.0.0:9464` in a container, published only on a private address). A bind failure prevents startup. Its own scrapes are not counted as traffic |
 | `RUST_LOG` | `mtl_service=info,tower_http=info` | tracing filter; dev Compose enables debug logging |
 
 Dev Compose explicitly sets the log filter and gets listener/path settings from the

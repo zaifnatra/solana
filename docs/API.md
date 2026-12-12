@@ -18,7 +18,7 @@ continuous marginal price or a fee-inclusive quote. Use `POST /quotes` for total
 | --- | --- | --- | --- |
 | GET | `/healthz` (outside API prefix) | No | Process liveness |
 | GET | `/readyz` (outside API prefix) | No | Database connectivity |
-| GET | `/metrics` (outside API prefix) | No | Aggregate Prometheus account/market/trade/reserve metrics |
+| GET | `/metrics` (outside API prefix) | No | Prometheus metrics: aggregate account/market/trade/reserve gauges, plus request, latency, order-outcome and admission counters labeled by route template (never raw paths or identifiers). Also served alone on `MTL_METRICS_BIND` |
 | GET | `/artists` | Optional bearer | Discover artists and current paper-market state |
 | GET | `/artists/{symbol}` | Optional bearer | Artist details and latest 100 releases |
 | PUT | `/artists/{symbol}` | Bearer, owner only | Replace editable artist metadata and featured release selection |
