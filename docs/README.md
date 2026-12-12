@@ -16,7 +16,7 @@ Start with the root [README](../README.md), then choose the task you need.
 | [Analytics](ANALYTICS.md) | Kafka/Flink event pipeline, dashboard scope, and delivery gates |
 | [Profiles plan](PROFILES_PLAN.md) | Planned customizable profile pages, editor, sign-in, and Cloudflare hosting; not built yet |
 | [Profiles research](PROFILES_RESEARCH.md) | Phase 0 measurements: bundle baseline, Worker budgets, embedded wallet and DAS comparisons, curated fonts |
-| [PostgreSQL and monitoring plan](POSTGRES_MONITORING_PLAN.md) | Approved move from SQLite to PostgreSQL on a Droplet, plus Prometheus and Grafana; hosting, budget and alert decisions open |
+| [PostgreSQL and monitoring plan](POSTGRES_MONITORING_PLAN.md) | Approved move from SQLite to DigitalOcean Managed PostgreSQL, plus Prometheus and Grafana; not built yet |
 | [Maintenance review](MAINTENANCE.md) | Verified documentation gaps and remaining technical debt |
 
 [AGENTS.md](../AGENTS.md) is a concise navigation and safety guide for coding agents.

@@ -1,14 +1,14 @@
-# PostgreSQL on a DigitalOcean VM, with Prometheus and Grafana
+# Managed PostgreSQL on DigitalOcean, with Prometheus and Grafana
 
-**Status: plan.** Nothing here is built. It describes moving the paper service from
-SQLite to PostgreSQL on its own DigitalOcean Droplet, and adding Prometheus and
+**Status: approved plan.** Nothing here is built yet. It describes moving the paper
+service from SQLite to DigitalOcean Managed PostgreSQL, and adding Prometheus and
 Grafana monitoring. It was written against `main` at `6807054` (schema 5).
 
 This reverses a documented decision: [DigitalOcean plan](DIGITALOCEAN_PLAN.md),
 [database](DATABASE.md), the [profiles plan](PROFILES_PLAN.md) and
-[analytics](ANALYTICS.md) all assume one SQLite file on one host. Moving off SQLite
-was approved on 2026-12-12 ([#39](https://github.com/zaifnatra/solana/issues/39)).
-The other decisions in [Before starting](#before-starting) are still open.
+[analytics](ANALYTICS.md) all assume one SQLite file on one host. All four decisions
+were approved on 2026-12-12 ([#39](https://github.com/zaifnatra/solana/issues/39));
+see [Decisions](#decisions).
 
 ## 1. Goals and non-goals
 
@@ -16,13 +16,16 @@ Goals:
 - The service keeps every current guarantee: integer lamports, fee-inclusive limits,
   atomic settlement, account isolation, exact-body idempotency, and hash-linked
   receipts. Every existing receipt and audit hash survives the move unchanged.
-- PostgreSQL runs on a separate Droplet, reachable only over the private VPC network.
-- Backups support point-in-time recovery and are verified automatically.
+- PostgreSQL is a DigitalOcean Managed PostgreSQL cluster, reachable only over the
+  private VPC network from trusted sources.
+- At most 5 minutes of data loss (RPO) and at most 4 hours to recover (RTO).
+  Backups are verified automatically.
 - Prometheus and Grafana show service, database, host and edge health, and alert a
   person when something is wrong.
+- The total stays within about $45 a month.
 
 Non-goals:
-- More than one app instance, read replicas, or automatic database failover.
+- More than one app instance, read replicas, standby nodes, or automatic failover.
 - Supporting SQLite and PostgreSQL side by side. SQLite stays only as the input to the
   one-time import tool.
 - Log aggregation (Loki or similar). It can follow later.
@@ -38,32 +41,35 @@ flowchart LR
         NE1[node_exporter]
         CA[cAdvisor]
     end
-    subgraph DB["Database Droplet"]
+    subgraph DB["Managed PostgreSQL (single node)"]
         P[(PostgreSQL)]
-        PE[postgres_exporter]
-        NE2[node_exporter]
-        B[pgBackRest]
+        MB[Provider backups + PITR]
     end
     subgraph Mon["Monitoring Droplet"]
         PR[Prometheus] --> AM[Alertmanager]
         G[Grafana] --> PR
         BB[blackbox_exporter]
+        PE[postgres_exporter]
+        NE2[node_exporter]
+        D[Nightly dump + weekly restore test]
+        V[(Volume: Prometheus data, dumps)]
     end
-    S -- "VPC, TLS, 5432" --> P
-    B -- "WAL + base backups" --> SP[(DO Spaces bucket)]
-    PR -- "VPC scrapes" --> S & NE1 & CA & PE & NE2 & C
+    S -- "VPC, TLS" --> P
+    PE -- "VPC, TLS" --> P
+    D -- "VPC, TLS, read-only" --> P
+    PR -- "VPC scrapes" --> S & NE1 & CA & C
     BB -- "public HTTPS probe" --> C
-    AM --> A[Email / chat alert]
+    AM --> A[Chat + email]
+    AM -. "watchdog heartbeat" .-> HC[External check service]
 ```
 
-- **Three Droplets in one VPC** in the same region. The database and monitoring
-  Droplets have no public ports except SSH, and SSH is restricted by DigitalOcean
-  Cloud Firewall to the operators' addresses.
+- **Two Droplets and one managed cluster in one VPC,** all in the same region. The
+  cluster accepts connections only from its trusted sources: the app Droplet and
+  the monitoring Droplet. The monitoring Droplet has no public ports except SSH,
+  and SSH is restricted by DigitalOcean Cloud Firewall to the operators' addresses.
 - **Monitoring runs on its own small Droplet,** not on the app host. That way it still
-  reports when the app host is overloaded or down, and it doesn't compete with the
-  service's 512 MB container limit.
-- If budget matters more than isolation, Prometheus and Grafana can share the
-  database Droplet in phase 1. Move them before production traffic grows.
+  reports when the app host is overloaded or down. It also holds the independent
+  database dumps, so they don't live inside the database provider's account.
 
 ## 3. Service changes
 
@@ -75,10 +81,16 @@ churn, use the synchronous `postgres` crate with an `r2d2_postgres` pool. `run`
 checks out a pooled connection instead of locking the mutex, and handler closures
 keep their structure. An async rewrite (`tokio-postgres`/`sqlx`) is out of scope.
 
-- `MTL_DATABASE_URL` replaces `MTL_DATABASE`. TLS is required (`sslmode=verify-full`)
-  with the database's CA mounted read-only into the container.
-- `MTL_DATABASE_POOL_SIZE` (default 8). Keep the existing 64-permit semaphore as the
-  admission limit in front of the pool.
+- `MTL_DATABASE_URL` replaces `MTL_DATABASE`. TLS is required
+  (`sslmode=verify-full`), using the CA certificate that DigitalOcean provides for
+  the cluster, mounted read-only into the container.
+- Connect directly to the cluster's private (VPC) hostname. Don't use the provider's
+  PgBouncer connection pool: the service keeps its own pool, and transaction-mode
+  pooling adds nothing here.
+- `MTL_DATABASE_POOL_SIZE` (default 8). The smallest managed plan allows only a few
+  dozen connections (confirm the exact limit in phase 0). Budget them: service 8,
+  postgres_exporter 2, dump and restore jobs 2, migrations and operator 2. Keep the
+  existing 64-permit semaphore as the admission limit in front of the pool.
 - `/readyz` checks that a pooled connection answers `SELECT 1` within one second.
 
 ### Concurrency: the one real design change
@@ -124,7 +136,8 @@ move to `service/migrations-sqlite/` for the import tool only):
 | `is_demo INTEGER 0/1` | `BOOLEAN` |
 
 The first PostgreSQL migration is a baseline equal to SQLite schema 5 plus the
-`seq` columns. Later migrations continue from there.
+`seq` columns. Later migrations continue from there. Migrations run as `mtl_owner`,
+never as the provider's admin user.
 
 The audit hash covers field values only (`audit::entry_hash`), not storage details,
 so hashes carry over byte-for-byte as long as every value is copied exactly.
@@ -155,49 +168,54 @@ New binary `mtl-import-sqlite SNAPSHOT.sqlite3` (in `service/src/bin/`):
 Rehearse on a copy of a real production backup before cutover and record how long
 it takes.
 
-## 5. Database Droplet
+## 5. Managed PostgreSQL cluster
 
-- **Host:** Ubuntu LTS, Basic Droplet with 2 GiB RAM to start, plus a separate
-  DigitalOcean Volume for the data directory, so the data survives rebuilding the
-  Droplet and can be resized.
-- **PostgreSQL:** a current supported major version from the PGDG apt repository,
-  with the exact version pinned in the runbook.
-- **Network:** listens only on the VPC address. Cloud Firewall allows 5432 only from
-  the app Droplet (by tag) and 9187/9100 only from the monitoring Droplet.
-- **Auth:** `pg_hba.conf` allows `scram-sha-256` from the app's VPC address only,
-  over `hostssl`. There are three roles: `mtl_owner` (migrations), `mtl_app`
-  (read/write, no DDL) and `mtl_audit` (read-only). No superuser access over the
-  network.
-- **TLS:** a private CA. The server certificate names the VPC hostname, and the
-  service verifies it.
-- **Tuning for 2 GiB:** `shared_buffers` about 512 MB, `max_connections` about 30,
-  `synchronous_commit=on` (never turn this off: settlement durability depends on
-  it), `wal_level=replica`, `archive_mode=on`.
-- **Backups:** pgBackRest to a private DigitalOcean Spaces bucket. A nightly full
-  backup and continuous WAL archiving give point-in-time recovery. Retention: 14
-  days of WAL, 4 weekly full backups. Spaces keys stay on the database Droplet only.
-- **Verification:** a weekly job restores the latest backup into a scratch cluster,
-  runs `mtl-audit check-db`, and publishes success or failure as a metric. This
-  replaces `deploy/verify_backup.py`; `restore-check.sh` and `restore-volume.sh` get
-  PostgreSQL equivalents.
-- Turn on DigitalOcean Droplet backups as a second, coarser layer. They are
-  crash-consistent snapshots, so they are not a substitute for pgBackRest.
+- **Plan:** the smallest single-node Managed PostgreSQL plan, in the same region and
+  VPC as the app Droplet. Pin the PostgreSQL major version the provider offers, and
+  record it in the runbook. Resize later if the metrics call for it.
+- **Network:** trusted sources are the app Droplet and the monitoring Droplet (by
+  tag). Clients use the private hostname; the public endpoint isn't used.
+- **TLS:** required. Clients verify the server with the provider's CA certificate.
+- **Roles,** created by an operator with the provider's admin user, whose password
+  stays with the operator:
+  - `mtl_owner` owns the schema and runs migrations;
+  - `mtl_app` reads and writes data, with no DDL;
+  - `mtl_audit` is read-only, used by `mtl-audit` and the nightly dump;
+  - `mtl_monitor` is used by postgres_exporter, granted `pg_monitor` if the provider
+    allows it. Otherwise use a limited set of queries; confirm in phase 0.
+- **Maintenance window:** a weekly low-traffic hour, so provider updates happen
+  when they hurt least.
+- **Durability:** `synchronous_commit` stays on. Settlement durability depends on it.
 
-Provisioning is a reviewed shell script or cloud-init file in
-`deploy/database/`, so the Droplet can be rebuilt. No credentials go in the repository.
+### Backups and recovery
+
+| Layer | What | Covers |
+| --- | --- | --- |
+| Provider backups | Daily backups plus point-in-time recovery (about 7 days; confirm retention in phase 0). Restoring creates a new cluster at a chosen moment | RPO ≤ 5 min for most failures |
+| Independent dump | Nightly `pg_dump -Fc` as `mtl_audit` from the monitoring Droplet to its attached Volume, kept for 30 days | Loss of the cluster or of the provider account's backups; a copy outside the database provider |
+| Restore test | Weekly: restore the latest dump into a throwaway local PostgreSQL container on the monitoring Droplet, then run `mtl-audit check-db` against it | Proves the dumps are usable |
+| Manual drill | Quarterly: restore the cluster to a chosen minute as a new cluster, run `mtl-audit check-db`, record the time taken, delete the copy | Proves RTO ≤ 4 h is real |
+
+The dump and restore jobs write their last success time and result as node_exporter
+textfile metrics, so they get alerts. This replaces `deploy/backup.sh` and
+`deploy/verify_backup.py`; `restore-check.sh` and `restore-volume.sh` get
+PostgreSQL equivalents.
+
+The scripts and Compose files for these jobs live in `deploy/monitoring/`, so the
+monitoring Droplet can be rebuilt. No credentials go in the repository.
 
 ## 6. App Droplet changes
 
 - `compose.production.yaml`: the `mtl` service loses its `/data` volume and joins a
   new `database` network that allows egress. The `backend` network stays
   `internal`. On the host, a `DOCKER-USER` iptables rule allows container egress only
-  to the database's VPC address on 5432, so the service still cannot reach the
+  to the cluster's private address and port, so the service still cannot reach the
   internet.
 - New variables are forwarded explicitly and documented, as `AGENTS.md` requires:
   `MTL_DATABASE_URL`, `MTL_DATABASE_POOL_SIZE`, `MTL_METRICS_BIND`, and the CA file
   path. Update `deploy/production.env.example` and `docs/CONFIGURATION.md`.
 - `deploy/backup.sh` no longer runs on the app host. It points operators to the
-  pgBackRest commands on the database host.
+  backup section of the deployment guide.
 
 ## 7. Monitoring
 
@@ -234,32 +252,54 @@ tokens, symbols entered by users, or IP addresses.
 | Target | Where | Port (VPC only) |
 | --- | --- | --- |
 | mtl service | app | 9464 |
-| node_exporter | app, database, monitoring | 9100 |
+| node_exporter | app, monitoring | 9100 |
 | cAdvisor (container memory vs the 512 MB limit) | app | 8081 |
 | Caddy built-in metrics (edge status codes and latency) | app | 2019 |
-| postgres_exporter (connections, locks, deadlocks, size, checkpoints, WAL archiver) | database | 9187 |
-| pgBackRest status via node_exporter's textfile collector | database | 9100 |
+| postgres_exporter (connections, locks, deadlocks, database size, transaction rates) | monitoring, connecting to the cluster as `mtl_monitor` | 9187 (local) |
+| Dump and restore-test results via node_exporter's textfile collector | monitoring | 9100 |
 | blackbox_exporter: public `/readyz` over HTTPS, and TLS expiry | monitoring | none (it probes) |
 
-Prometheus keeps 30 days of data on a DigitalOcean Volume and scrapes every 30 s
-(the business gauges every 60 s).
+The cluster's own CPU, memory and disk metrics come from DigitalOcean's built-in
+monitoring, with its alert policies turned on (see [routing](#alert-routing)).
+
+Prometheus keeps 30 days of data on the monitoring Droplet's Volume and scrapes
+every 30 s (the business gauges every 60 s).
 
 ### Alerts (Alertmanager)
 
-| Alert | Condition |
-| --- | --- |
-| Site down | blackbox `/readyz` failing for 2 min |
-| Error rate | 5xx above 2% of requests for 10 min |
-| Slow orders | p95 `POST /orders` above 1 s for 10 min |
-| Database unreachable | postgres_exporter `pg_up == 0` for 1 min |
-| Connections high | above 80% of `max_connections` |
-| Retries climbing | `mtl_db_tx_retries_total` rate above a baseline set in phase 1 |
-| Disk | any volume above 80% |
-| WAL archiving failing | archiver failures increasing, or last archive older than 15 min |
-| Backup stale | last successful full backup older than 26 h, or weekly restore test failed |
-| Container memory | `mtl` above 90% of its limit for 10 min |
-| TLS expiry | certificate expires in under 14 days |
-| Monitoring itself | a Prometheus target down for 5 min; a dead-man alert so silence is noticed |
+| Alert | Condition | Level |
+| --- | --- | --- |
+| Site down | blackbox `/readyz` failing for 2 min | critical |
+| Database unreachable | postgres_exporter `pg_up == 0` for 1 min | critical |
+| Dump stale | last successful nightly dump older than 26 h | critical |
+| Restore test failed | the weekly restore test failed, or hasn't succeeded in 8 days | critical |
+| Disk full soon | any Droplet volume or the cluster's disk above 90% | critical |
+| Error rate | 5xx above 2% of requests for 10 min | warning |
+| Slow orders | p95 `POST /orders` above 1 s for 10 min | warning |
+| Connections high | above 80% of the plan's connection limit | warning |
+| Retries climbing | `mtl_db_tx_retries_total` rate above a baseline set in phase 1 | warning |
+| Container memory | `mtl` above 90% of its limit for 10 min | warning |
+| Disk filling | any Droplet volume or the cluster's disk above 80% | warning |
+| TLS expiry | certificate expires in under 14 days | warning |
+| Target down | a Prometheus target down for 5 min | warning |
+| Watchdog | always firing; its heartbeat stopping means monitoring is down | watchdog |
+
+### Alert routing
+
+- **Critical:** sent right away to the alerts chat channel and by email to the
+  maintainers and the plan owner. Repeats every 4 hours until resolved.
+- **Warning:** sent to the chat channel only, grouped (`group_wait` 30 s,
+  `group_interval` 5 min). Repeats every 24 hours.
+- **Watchdog:** Alertmanager sends the always-firing watchdog to an external check
+  service (for example healthchecks.io) every few minutes. That service emails the
+  same people if the heartbeat stops, so a dead monitoring Droplet doesn't look like
+  "no problems".
+- **Backup layer:** DigitalOcean's own alert policies (Droplet CPU, memory and disk;
+  cluster CPU, memory and disk) email the account owner and still work when the
+  monitoring Droplet is down.
+- No on-call rotation. Whoever sees an alert first acknowledges it in the channel.
+- Webhook URLs, SMTP credentials and the heartbeat URL go only into the monitoring
+  Droplet's environment, never into the repository.
 
 ### Grafana
 
@@ -290,8 +330,8 @@ Prometheus keeps 30 days of data on a DigitalOcean Volume and scrapes every 30 s
 
 ## 9. Cutover
 
-Do it in an announced maintenance window, sized from the rehearsal (expected to be
-minutes at today's volume).
+Do it in one announced 30-minute maintenance window. The rehearsal will show the
+real time, likely a few minutes at today's volume.
 
 1. Deploy the monitoring stack first (phase 1), so there is a before/after baseline.
 2. Put the site in maintenance mode: Caddy serves a static notice, and nginx
@@ -303,6 +343,7 @@ minutes at today's volume).
    a **separate disposable** database, then check `/readyz`, a few real read
    endpoints, and an audit export for one known account.
 6. Leave maintenance mode. Watch the dashboards for an hour.
+7. That night, confirm the first nightly dump and restore test succeed.
 
 **Rollback:** until the new version takes its first write, roll back by starting
 the previous image on the untouched SQLite volume. After the first write, rolling
@@ -312,19 +353,21 @@ SQLite volume and the final backup for 30 days.
 ## 10. Phases
 
 Each phase is its own issue and PR, following [#32](https://github.com/zaifnatra/solana/issues/32).
+Progress is tracked in [#50](https://github.com/zaifnatra/solana/issues/50).
 
 | Phase | Work | Depends on | Done when |
 | --- | --- | --- | --- |
-| 0. Decide and provision | Maintainer approval; budget; Droplets, VPC, firewalls, Volume, Spaces bucket | none | Three Droplets reachable over the VPC, nothing public but the app |
-| 1. Monitoring on today's stack | Metrics listener and new service metrics; exporters; Prometheus, Alertmanager, Grafana; dashboards; alerts | phase 0 | Alerts fire in a drill (stop the service, fill a test disk); dashboards show a week of baseline |
-| 2. Split `lib.rs` | Issue #17, unchanged | none | Merged |
-| 3. PostgreSQL port | Driver, pool, `SERIALIZABLE` + retry, schema baseline, `seq` ordering, triggers, audit tool, tests in CI | #17 | All existing tests pass on PostgreSQL; the new concurrency tests pass |
-| 4. Database host | PostgreSQL, TLS, roles, pgBackRest, verify job, exporters | phase 0 | A restore to a chosen minute succeeds and passes `mtl-audit check-db` |
-| 5. Import and rehearsal | `mtl-import-sqlite`; rehearsal on a production backup copy | phases 3, 4 | Rehearsal verifies every invariant; duration recorded |
-| 6. Cutover | Runbook above | phase 5 | Production on PostgreSQL; SQLite volume retained |
-| 7. Clean up | Remove SQLite code and scripts; update `DATABASE.md`, `DEPLOYMENT.md`, `CONFIGURATION.md`, `ARCHITECTURE.md`, `DIGITALOCEAN_PLAN.md`, `AGENTS.md` | phase 6 | Docs describe the real system |
+| 0. Provision (#42) | Monitoring Droplet and Volume, Managed PostgreSQL cluster, VPC, trusted sources, Cloud Firewall, billing alert, alert channel, external heartbeat check. Done by the account owner | none | All resources exist in one VPC; nothing public but the app; billing alert set |
+| 1a. Service metrics (#43) | Metrics listener and the new service metrics | none (coordinate with #17 on `lib.rs`) | Metrics visible on the private port; nothing new on the public port |
+| 1b. Monitoring stack (#44) | Prometheus, Alertmanager, Grafana, exporters, rules, dashboards and routing in `deploy/monitoring/`; CI validation | phase 0 to deploy (the files can be written earlier) | Alerts fire in a drill (stop the service, fill a test disk, stop the heartbeat); dashboards show a week of baseline |
+| 2. Split `lib.rs` (#17) | Unchanged | none | Merged |
+| 3. PostgreSQL port (#45) | Driver, pool, `SERIALIZABLE` + retry, schema baseline, `seq` ordering, triggers, audit tool, tests in CI | #17 | All existing tests pass on PostgreSQL; the new concurrency tests pass |
+| 4. Cluster setup and backups (#46) | Roles, TLS, nightly dump, weekly restore test, postgres_exporter, first manual PITR drill | phases 0, 1b | A PITR restore to a chosen minute and a dump restore both pass `mtl-audit check-db` |
+| 5. Import and rehearsal (#47) | `mtl-import-sqlite`; rehearsal on a production backup copy | phases 3, 4 | Rehearsal verifies every invariant; duration recorded |
+| 6. Cutover (#48) | Runbook above | phase 5 | Production on PostgreSQL; SQLite volume retained |
+| 7. Clean up (#49) | Remove SQLite code and scripts; update `DATABASE.md`, `DEPLOYMENT.md`, `CONFIGURATION.md`, `ARCHITECTURE.md`, `DIGITALOCEAN_PLAN.md`, `AGENTS.md` | phase 6 | Docs describe the real system |
 
-Phase 1 and phase 3 can run in parallel. Phase 1 doesn't touch storage code.
+Phases 1a, 1b and 3 can run in parallel. Phase 1b doesn't touch service code.
 
 ## 11. Coordination
 
@@ -333,6 +376,8 @@ Phase 1 and phase 3 can run in parallel. Phase 1 doesn't touch storage code.
   touching `service/src/`. Announce it on #32 and agree on a short freeze on new
   SQLite migrations while phase 3 is open. Work that lands first is ported in
   phase 3.
+- **Phase 1a** adds a listener in `service/src/main.rs` and request middleware in
+  `router()`. Land it before or after #17, not during, and say which on #17.
 - **Profiles plan:** `PROFILES_PLAN.md` assumes one SQLite connection behind a
   mutex (publishing and media copying run "outside `AppState::run`" to avoid
   stalling trades). With a pool that constraint relaxes, but holding a pooled
@@ -351,27 +396,38 @@ Phase 1 and phase 3 can run in parallel. Phase 1 doesn't touch storage code.
 | Concurrency bug that SQLite's single writer used to hide | `SERIALIZABLE` + retry everywhere; concurrency tests for every invariant |
 | Audit hashes or ordering change during import | `seq` from `rowid`; the import recomputes every chain before committing |
 | Network latency to the database slows orders | Same region and VPC; one round trip per statement; watch p95 and compare with phase 1's baseline |
-| Database Droplet failure | pgBackRest PITR to Spaces; tested weekly restores; documented rebuild script. No automatic failover (out of scope) |
-| Credentials leak | Secrets only in Droplet env files; separate roles; nothing in the repo; Spaces keys only on the database host |
+| Cluster failure or provider-side data loss | Provider PITR, plus independent nightly dumps on the monitoring Droplet; weekly automated and quarterly manual restore drills. No automatic failover (out of scope) |
+| Connection limit of the smallest plan | Fixed connection budget per client; a `Connections high` alert; resize the plan if needed |
+| Credentials leak | Secrets only in Droplet env files; separate roles; nothing in the repo; the provider admin password stays with the operator |
 | Monitoring exposes data | VPC-only scraping; no identifiers in labels; Grafana not public |
-| Cost creep | Three small Droplets, a Volume and Spaces. Confirm against current pricing and the budget in phase 0 |
+| Cost creep | A ceiling of about $45/month, with a billing alert at $40 |
 
-## Before starting
+## Decisions
 
-These need answers before phase 0. Discussion and proposed defaults are in
+All approved by Derick12345678 on 2026-12-12, from the defaults proposed in
 [#39](https://github.com/zaifnatra/solana/issues/39).
 
-| # | Decision | Status |
+| # | Decision | Outcome |
 | --- | --- | --- |
-| 1 | Move off SQLite, reversing the documented design | **Approved** by Derick12345678, 2026-12-12 |
-| 2 | Self-managed PostgreSQL or Managed PostgreSQL | Open; a default is proposed in #39 |
-| 3 | Budget, RPO and RTO | Open; a default is proposed in #39 |
-| 4 | Where alerts go and who receives them | Open; a default is proposed in #39 |
+| 1 | Move off SQLite, reversing the documented design | Approved |
+| 2 | Self-managed PostgreSQL or Managed PostgreSQL | **Managed PostgreSQL**, smallest single-node plan, same region and VPC |
+| 3 | Budget, RPO and RTO | **Ceiling about $45/month**, billing alert at $40. **RPO ≤ 5 min, RTO ≤ 4 h**, one announced 30-minute cutover window, weekly automated and quarterly manual restore drills |
+| 4 | Where alerts go | **Critical** to chat and email, repeating every 4 h. **Warnings** to chat, grouped, repeating every 24 h. An external watchdog heartbeat, plus DigitalOcean's own alert policies as a backup layer ([routing](#alert-routing)) |
 
-Details:
+### Expected monthly cost
 
-1. Moving off SQLite reverses the documented design. Approved.
-2. Self-managed PostgreSQL on a Droplet (this plan) or DigitalOcean Managed
-   PostgreSQL, which includes backups and PITR and costs more per month.
-3. Monthly budget, and acceptable data loss and downtime targets (RPO/RTO).
-4. Where alerts go and who receives them.
+Approximate, from last-known DigitalOcean list prices. Confirm against current
+pricing in phase 0.
+
+| Item | About |
+| --- | --- |
+| App Droplet, 2 GiB, plus Droplet backups (existing) | $15.60 |
+| Managed PostgreSQL, smallest single node | $15 |
+| Monitoring Droplet, 1 GiB | $6 |
+| Volume for Prometheus data and dumps, 20 GiB | $2 |
+| **Total** | **about $39** |
+
+If the weekly restore test doesn't fit in 1 GiB of memory alongside Prometheus and
+Grafana, move the monitoring Droplet to 2 GiB (about $6 more), which still fits the
+ceiling. Moving the dumps to a Spaces bucket (about $5) is an optional upgrade
+for a second location.
