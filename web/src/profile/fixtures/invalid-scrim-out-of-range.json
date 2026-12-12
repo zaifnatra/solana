@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "theme": {
+    "colors": {
+      "page": "#0f1016",
+      "surface": "#191b24",
+      "text": "#f5f6fa",
+      "muted": "#9ca3b4",
+      "accent": "#ff7a59",
+      "border": "#2d3142"
+    },
+    "radius": {
+      "block": 16,
+      "image": 12,
+      "button": 10
+    },
+    "border": {
+      "width": 1,
+      "style": "solid"
+    },
+    "font": {
+      "heading": "space-grotesk",
+      "body": "inter",
+      "scale": 1
+    },
+    "spacing": {
+      "gap": 16,
+      "padding": 20
+    },
+    "shadow": "soft"
+  },
+  "background": {
+    "type": "nft",
+    "id": "Mt1NftAsset6yrjcVNF7zskdWPG91tmeXQHA2unfYRbR",
+    "fit": "cover",
+    "scrim": 0.95
+  },
+  "blocks": [
+    {
+      "id": "id-main",
+      "type": "identity",
+      "size": {
+        "w": 2,
+        "h": 1
+      },
+      "avatarShape": "circle",
+      "showUsername": true
+    }
+  ]
+}

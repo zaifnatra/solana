@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "theme": {
+    "colors": {
+      "page": "#0f1016",
+      "surface": "#191b24",
+      "text": "#f5f6fa",
+      "muted": "#9ca3b4",
+      "accent": "#ff7a59",
+      "border": "#2d3142"
+    },
+    "radius": {
+      "block": 16,
+      "image": 12,
+      "button": 10
+    },
+    "border": {
+      "width": 1,
+      "style": "solid"
+    },
+    "font": {
+      "heading": "bebas-neue",
+      "body": "work-sans",
+      "scale": 1
+    },
+    "spacing": {
+      "gap": 16,
+      "padding": 20
+    },
+    "shadow": "hard"
+  },
+  "background": {
+    "type": "pattern",
+    "recipe": {
+      "pattern": "waves",
+      "seed": 42019,
+      "density": 36,
+      "scale": 1.4,
+      "weight": 2,
+      "colors": ["accent", "border", "muted"]
+    }
+  },
+  "blocks": [
+    {
+      "id": "id-main",
+      "type": "identity",
+      "size": {
+        "w": 2,
+        "h": 1
+      },
+      "avatarShape": "circle",
+      "showUsername": true
+    },
+    {
+      "id": "nfts-row",
+      "type": "nfts",
+      "size": {
+        "w": 2,
+        "h": 1
+      },
+      "view": "row",
+      "items": [
+        {
+          "id": "Mt1NftAssetzskdWPG91tmeXQHA2unfYRJB3vogZSKVK",
+          "size": 1
+        }
+      ]
+    },
+    {
+      "id": "tokens-cards",
+      "type": "tokens",
+      "size": {
+        "w": 4,
+        "h": 1
+      },
+      "view": "cards",
+      "newTokens": "append",
+      "items": [
+        {
+          "market": {
+            "kind": "paper",
+            "symbol": "BLUE"
+          },
+          "hidden": false,
+          "hideAmount": false
+        }
+      ]
+    }
+  ]
+}

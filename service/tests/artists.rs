@@ -235,7 +235,7 @@ async fn editing_is_owner_only_and_invalid_updates_roll_back_every_field() {
 }
 
 #[tokio::test]
-async fn schema_three_upgrades_to_four_with_no_featured_release() {
+async fn schema_three_upgrades_to_five_with_no_featured_release() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("legacy.sqlite3");
     let db = rusqlite::Connection::open(&path).unwrap();
@@ -256,7 +256,7 @@ async fn schema_three_upgrades_to_four_with_no_featured_release() {
             .unwrap()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
             .unwrap(),
-        4
+        5
     );
 }
 
@@ -745,7 +745,7 @@ async fn migration_retains_legacy_funds_and_creates_existing_account_profiles() 
         .unwrap()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
 }
 
 #[tokio::test]

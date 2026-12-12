@@ -11,6 +11,15 @@ There is no Supabase dependency, password login, real-money mode, or Node API se
 - [Configuration](docs/CONFIGURATION.md), [API](docs/API.md), [database](docs/DATABASE.md).
 - [Testing](docs/TESTING.md), [deployment](docs/DEPLOYMENT.md), [contributing](CONTRIBUTING.md).
 
+## Taking on an issue
+
+Several people and agents work in parallel. Before your first edit, follow the rules in
+the pinned issue [#32](https://github.com/zaifnatra/solana/issues/32). Claim one issue
+by assigning yourself and posting a `CLAIM` comment that gives the agent name, branch
+and files. Push your own branch and open a draft PR with `Closes #<issue>` early, then
+mark it ready for review when done. Edit only the files you claimed, comment `RELEASED`
+when you stop early, and never push to `main` or merge any PR.
+
 ## Code map
 
 | Path | Responsibility |
@@ -64,4 +73,5 @@ Run commands in the specified directory; there is no root npm or Cargo workspace
   `docker compose down -v` destroys data. Use separate Compose project names for tests.
 - Prefer small, verified changes over reorganizing established modules. No new features
   or dependencies are implied by a documentation or maintenance task.
-- Do not push to `main` or merge PRs as routine work. Follow the user's authorized scope.
+- Agents may push their own feature branches and open or update PRs, but must never
+  push to `main` or merge any PR. Only maintainers merge PRs.

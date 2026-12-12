@@ -1,0 +1,499 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mtlminted.com/schemas/profile.schema.json",
+  "title": "MTL Minted Profile Document",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "theme", "background", "blocks"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "theme": {
+      "$ref": "#/$defs/Theme"
+    },
+    "background": {
+      "$ref": "#/$defs/Background"
+    },
+    "blocks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {
+        "$ref": "#/$defs/Block"
+      }
+    }
+  },
+  "$defs": {
+    "Hex": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+    },
+    "FontId": {
+      "type": "string",
+      "enum": [
+        "inter",
+        "work-sans",
+        "dm-sans",
+        "space-grotesk",
+        "manrope",
+        "fraunces",
+        "playfair-display",
+        "lora",
+        "eb-garamond",
+        "jetbrains-mono",
+        "ibm-plex-mono",
+        "space-mono",
+        "bebas-neue",
+        "archivo-black",
+        "syne",
+        "unbounded",
+        "abril-fatface",
+        "caveat",
+        "permanent-marker",
+        "kalam"
+      ]
+    },
+    "AssetId": {
+      "type": "string",
+      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+    },
+    "BlockId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$"
+    },
+    "Symbol": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{2,11}$"
+    },
+    "HttpsUrl": {
+      "type": "string",
+      "minLength": 11,
+      "maxLength": 500,
+      "pattern": "^https://([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}(:[0-9]{1,5})?([/?#][^\\s]*)?$"
+    },
+    "RadiusPx": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 48
+    },
+    "SpacingPx": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 48
+    },
+    "BorderWidthPx": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 12
+    },
+    "Theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["colors", "radius", "border", "font", "spacing", "shadow"],
+      "properties": {
+        "colors": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["page", "surface", "text", "muted", "accent", "border"],
+          "properties": {
+            "page": { "$ref": "#/$defs/Hex" },
+            "surface": { "$ref": "#/$defs/Hex" },
+            "text": { "$ref": "#/$defs/Hex" },
+            "muted": { "$ref": "#/$defs/Hex" },
+            "accent": { "$ref": "#/$defs/Hex" },
+            "border": { "$ref": "#/$defs/Hex" }
+          }
+        },
+        "radius": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["block", "image", "button"],
+          "properties": {
+            "block": { "$ref": "#/$defs/RadiusPx" },
+            "image": { "$ref": "#/$defs/RadiusPx" },
+            "button": { "$ref": "#/$defs/RadiusPx" }
+          }
+        },
+        "border": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["width", "style"],
+          "properties": {
+            "width": { "$ref": "#/$defs/BorderWidthPx" },
+            "style": {
+              "type": "string",
+              "enum": ["solid", "dashed", "double", "none"]
+            }
+          }
+        },
+        "font": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["heading", "body", "scale"],
+          "properties": {
+            "heading": { "$ref": "#/$defs/FontId" },
+            "body": { "$ref": "#/$defs/FontId" },
+            "scale": {
+              "type": "number",
+              "minimum": 0.85,
+              "maximum": 1.25
+            }
+          }
+        },
+        "spacing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["gap", "padding"],
+          "properties": {
+            "gap": { "$ref": "#/$defs/SpacingPx" },
+            "padding": { "$ref": "#/$defs/SpacingPx" }
+          }
+        },
+        "shadow": {
+          "type": "string",
+          "enum": ["none", "soft", "hard"]
+        }
+      }
+    },
+    "GradientStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["color", "at"],
+      "properties": {
+        "color": { "$ref": "#/$defs/Hex" },
+        "at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "PatternRecipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pattern", "seed", "density", "scale", "weight", "colors"],
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "enum": ["waves"]
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "density": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 3
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 8
+        },
+        "colors": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "enum": ["accent", "text", "muted", "border"]
+          }
+        }
+      }
+    },
+    "Background": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "color"],
+          "properties": {
+            "type": { "const": "solid" },
+            "color": { "$ref": "#/$defs/Hex" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "angle", "stops"],
+          "properties": {
+            "type": { "const": "gradient" },
+            "angle": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 360
+            },
+            "stops": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 5,
+              "items": { "$ref": "#/$defs/GradientStop" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id", "fit", "scrim"],
+          "properties": {
+            "type": { "const": "nft" },
+            "id": { "$ref": "#/$defs/AssetId" },
+            "fit": {
+              "type": "string",
+              "enum": ["cover", "tile"]
+            },
+            "scrim": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.9
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "recipe"],
+          "properties": {
+            "type": { "const": "pattern" },
+            "recipe": { "$ref": "#/$defs/PatternRecipe" }
+          }
+        }
+      ]
+    },
+    "BlockSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["w", "h"],
+      "properties": {
+        "w": {
+          "type": "integer",
+          "enum": [1, 2, 4]
+        },
+        "h": {
+          "type": "integer",
+          "enum": [1, 2]
+        }
+      }
+    },
+    "WideBlockSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["w", "h"],
+      "properties": {
+        "w": {
+          "type": "integer",
+          "enum": [2, 4]
+        },
+        "h": {
+          "type": "integer",
+          "enum": [1, 2]
+        }
+      }
+    },
+    "BlockStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surface": { "$ref": "#/$defs/Hex" },
+        "text": { "$ref": "#/$defs/Hex" },
+        "accent": { "$ref": "#/$defs/Hex" },
+        "border": { "$ref": "#/$defs/Hex" },
+        "radius": { "$ref": "#/$defs/RadiusPx" },
+        "borderWidth": { "$ref": "#/$defs/BorderWidthPx" },
+        "headingFont": { "$ref": "#/$defs/FontId" },
+        "bodyFont": { "$ref": "#/$defs/FontId" },
+        "align": {
+          "type": "string",
+          "enum": ["start", "center", "end"]
+        }
+      }
+    },
+    "NftRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "size"],
+      "properties": {
+        "id": { "$ref": "#/$defs/AssetId" },
+        "caption": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "size": {
+          "type": "integer",
+          "enum": [1, 2]
+        }
+      }
+    },
+    "MarketRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "symbol"],
+      "properties": {
+        "kind": { "const": "paper" },
+        "symbol": { "$ref": "#/$defs/Symbol" }
+      }
+    },
+    "TokenRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["market", "hidden", "hideAmount"],
+      "properties": {
+        "market": { "$ref": "#/$defs/MarketRef" },
+        "hidden": { "type": "boolean" },
+        "hideAmount": { "type": "boolean" }
+      }
+    },
+    "LinkItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "url"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "url": { "$ref": "#/$defs/HttpsUrl" }
+      }
+    },
+    "Block": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "type", "size", "avatarShape", "showUsername"],
+          "properties": {
+            "id": { "$ref": "#/$defs/BlockId" },
+            "type": { "const": "identity" },
+            "size": { "$ref": "#/$defs/BlockSize" },
+            "style": { "$ref": "#/$defs/BlockStyle" },
+            "avatarShape": {
+              "type": "string",
+              "enum": ["circle", "square", "theme"]
+            },
+            "showUsername": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "type", "size", "view", "items"],
+          "properties": {
+            "id": { "$ref": "#/$defs/BlockId" },
+            "type": { "const": "nfts" },
+            "size": { "$ref": "#/$defs/BlockSize" },
+            "style": { "$ref": "#/$defs/BlockStyle" },
+            "title": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "view": {
+              "type": "string",
+              "enum": ["grid", "hero", "row"]
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 60,
+              "items": { "$ref": "#/$defs/NftRef" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "type", "size", "view", "items", "newTokens"],
+          "properties": {
+            "id": { "$ref": "#/$defs/BlockId" },
+            "type": { "const": "tokens" },
+            "size": { "$ref": "#/$defs/BlockSize" },
+            "style": { "$ref": "#/$defs/BlockStyle" },
+            "title": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "view": {
+              "type": "string",
+              "enum": ["list", "cards"]
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 50,
+              "items": { "$ref": "#/$defs/TokenRef" }
+            },
+            "newTokens": {
+              "type": "string",
+              "enum": ["hide", "append"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "type", "size", "text"],
+          "properties": {
+            "id": { "$ref": "#/$defs/BlockId" },
+            "type": { "const": "bio" },
+            "size": { "$ref": "#/$defs/BlockSize" },
+            "style": { "$ref": "#/$defs/BlockStyle" },
+            "text": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "type", "size", "items"],
+          "properties": {
+            "id": { "$ref": "#/$defs/BlockId" },
+            "type": { "const": "links" },
+            "size": { "$ref": "#/$defs/BlockSize" },
+            "style": { "$ref": "#/$defs/BlockStyle" },
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": { "$ref": "#/$defs/LinkItem" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "type", "size"],
+          "properties": {
+            "id": { "$ref": "#/$defs/BlockId" },
+            "type": { "const": "trade" },
+            "size": { "$ref": "#/$defs/WideBlockSize" },
+            "style": { "$ref": "#/$defs/BlockStyle" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "type", "size", "limit"],
+          "properties": {
+            "id": { "$ref": "#/$defs/BlockId" },
+            "type": { "const": "supporters" },
+            "size": { "$ref": "#/$defs/WideBlockSize" },
+            "style": { "$ref": "#/$defs/BlockStyle" },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "id": "poster",
+  "name": {
+    "en": "Poster",
+    "fr": "Affiche"
+  },
+  "description": {
+    "en": "Big display type, strong background",
+    "fr": "Grande typographie d'affiche et arrière-plan affirmé"
+  },
+  "artistOnly": false,
+  "theme": {
+    "colors": {
+      "page": "#17102a",
+      "surface": "#1d1536eb",
+      "text": "#fff8ee",
+      "muted": "#cbbce6",
+      "accent": "#ff5c38",
+      "border": "#ff5c38"
+    },
+    "radius": {
+      "block": 8,
+      "image": 6,
+      "button": 4
+    },
+    "border": {
+      "width": 2,
+      "style": "solid"
+    },
+    "font": {
+      "heading": "bebas-neue",
+      "body": "work-sans",
+      "scale": 1.12
+    },
+    "spacing": {
+      "gap": 18,
+      "padding": 22
+    },
+    "shadow": "hard"
+  },
+  "background": {
+    "type": "pattern",
+    "recipe": {
+      "pattern": "waves",
+      "seed": 202604,
+      "density": 42,
+      "scale": 1.35,
+      "weight": 2.5,
+      "colors": ["accent", "muted", "border"]
+    }
+  },
+  "layout": [
+    {
+      "type": "identity",
+      "size": { "w": 4, "h": 1 },
+      "avatarShape": "theme",
+      "showUsername": true,
+      "align": "center"
+    },
+    {
+      "type": "bio",
+      "size": { "w": 2, "h": 1 }
+    },
+    {
+      "type": "links",
+      "size": { "w": 2, "h": 1 }
+    },
+    {
+      "type": "nfts",
+      "size": { "w": 4, "h": 1 },
+      "view": "row"
+    },
+    {
+      "type": "tokens",
+      "size": { "w": 4, "h": 1 },
+      "view": "cards"
+    }
+  ]
+}
