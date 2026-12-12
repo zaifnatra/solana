@@ -1,0 +1,314 @@
+{
+  "version": 1,
+  "theme": {
+    "colors": {
+      "page": "#0f1016",
+      "surface": "#191b24",
+      "text": "#f5f6fa",
+      "muted": "#9ca3b4",
+      "accent": "#ff7a59",
+      "border": "#2d3142"
+    },
+    "radius": {
+      "block": 16,
+      "image": 12,
+      "button": 10
+    },
+    "border": {
+      "width": 1,
+      "style": "solid"
+    },
+    "font": {
+      "heading": "space-grotesk",
+      "body": "inter",
+      "scale": 1
+    },
+    "spacing": {
+      "gap": 16,
+      "padding": 20
+    },
+    "shadow": "soft"
+  },
+  "background": {
+    "type": "solid",
+    "color": "#0f1016"
+  },
+  "blocks": [
+    {
+      "id": "id-main",
+      "type": "identity",
+      "size": {
+        "w": 2,
+        "h": 1
+      },
+      "avatarShape": "circle",
+      "showUsername": true
+    },
+    {
+      "id": "nfts-1",
+      "type": "nfts",
+      "size": {
+        "w": 4,
+        "h": 2
+      },
+      "view": "grid",
+      "items": [
+        {
+          "id": "Mt1NftAssetC4wphaTLD5xqibUME6yrjcVNF7zskdWgR",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetD5xqibUME6yrjcVNF7zskdWPG91tmeXhS",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetE6yrjcVNF7zskdWPG91tmeXQHA2unfYiT",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetF7zskdWPG91tmeXQHA2unfYRJB3vogZjU",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetG91tmeXQHA2unfYRJB3vogZSKC4wphakV",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetHA2unfYRJB3vogZSKC4wphaTLD5xqibmW",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetJB3vogZSKC4wphaTLD5xqibUME6yrjcnX",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetKC4wphaTLD5xqibUME6yrjcVNF7zskdoY",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetLD5xqibUME6yrjcVNF7zskdWPG91tmepZ",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetME6yrjcVNF7zskdWPG91tmeXQHA2unfqa",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetNF7zskdWPG91tmeXQHA2unfYRJB3vogrb",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetPG91tmeXQHA2unfYRJB3vogZSKC4wphsc",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetQHA2unfYRJB3vogZSKC4wphaTLD5xqitd",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetRJB3vogZSKC4wphaTLD5xqibUME6yrjue",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetSKC4wphaTLD5xqibUME6yrjcVNF7zskvf",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetTLD5xqibUME6yrjcVNF7zskdWPG91tmwg",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetUME6yrjcVNF7zskdWPG91tmeXQHA2unxh",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetVNF7zskdWPG91tmeXQHA2unfYRJB3voyi",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetWPG91tmeXQHA2unfYRJB3vogZSKC4wpzj",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetXQHA2unfYRJB3vogZSKC4wphaTLD5xr1k",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetYRJB3vogZSKC4wphaTLD5xqibUME6ys2m",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetZSKC4wphaTLD5xqibUME6yrjcVNF7zt3n",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetaTLD5xqibUME6yrjcVNF7zskdWPG91u4o",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetbUME6yrjcVNF7zskdWPG91tmeXQHA2v5p",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetcVNF7zskdWPG91tmeXQHA2unfYRJB3w6q",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetdWPG91tmeXQHA2unfYRJB3vogZSKC4x7r",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAsseteXQHA2unfYRJB3vogZSKC4wphaTLD5y8s",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetfYRJB3vogZSKC4wphaTLD5xqibUME6z9t",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetgZSKC4wphaTLD5xqibUME6yrjcVNF81Au",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssethaTLD5xqibUME6yrjcVNF7zskdWPG92Bv",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetibUME6yrjcVNF7zskdWPG91tmeXQHA3Cw",
+          "size": 1
+        }
+      ]
+    },
+    {
+      "id": "nfts-2",
+      "type": "nfts",
+      "size": {
+        "w": 4,
+        "h": 2
+      },
+      "view": "grid",
+      "items": [
+        {
+          "id": "Mt1NftAssetwphaTLD5xqibUME6yrjcVNF7zskdWPGS9",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetxqibUME6yrjcVNF7zskdWPG91tmeXQHTA",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetyrjcVNF7zskdWPG91tmeXQHA2unfYRJUB",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetzskdWPG91tmeXQHA2unfYRJB3vogZSKVC",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAsset1tmeXQHA2unfYRJB3vogZSKC4wphaTLWD",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAsset2unfYRJB3vogZSKC4wphaTLD5xqibUMXE",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAsset3vogZSKC4wphaTLD5xqibUME6yrjcVNYF",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAsset4wphaTLD5xqibUME6yrjcVNF7zskdWPZG",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAsset5xqibUME6yrjcVNF7zskdWPG91tmeXQaH",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAsset6yrjcVNF7zskdWPG91tmeXQHA2unfYRbJ",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAsset7zskdWPG91tmeXQHA2unfYRJB3vogZScK",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAsset91tmeXQHA2unfYRJB3vogZSKC4wphaTdL",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetA2unfYRJB3vogZSKC4wphaTLD5xqibUeM",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetB3vogZSKC4wphaTLD5xqibUME6yrjcVfN",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetC4wphaTLD5xqibUME6yrjcVNF7zskdWgP",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetD5xqibUME6yrjcVNF7zskdWPG91tmeXhQ",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetE6yrjcVNF7zskdWPG91tmeXQHA2unfYiR",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetF7zskdWPG91tmeXQHA2unfYRJB3vogZjS",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetG91tmeXQHA2unfYRJB3vogZSKC4wphakT",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetHA2unfYRJB3vogZSKC4wphaTLD5xqibmU",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetJB3vogZSKC4wphaTLD5xqibUME6yrjcnV",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetKC4wphaTLD5xqibUME6yrjcVNF7zskdoW",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetLD5xqibUME6yrjcVNF7zskdWPG91tmepX",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetME6yrjcVNF7zskdWPG91tmeXQHA2unfqY",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetNF7zskdWPG91tmeXQHA2unfYRJB3vogrZ",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetPG91tmeXQHA2unfYRJB3vogZSKC4wphsa",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetQHA2unfYRJB3vogZSKC4wphaTLD5xqitb",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetRJB3vogZSKC4wphaTLD5xqibUME6yrjuc",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetSKC4wphaTLD5xqibUME6yrjcVNF7zskvd",
+          "size": 1
+        },
+        {
+          "id": "Mt1NftAssetTLD5xqibUME6yrjcVNF7zskdWPG91tmwe",
+          "size": 1
+        }
+      ]
+    }
+  ]
+}
