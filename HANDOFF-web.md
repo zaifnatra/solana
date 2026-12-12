@@ -1,4 +1,4 @@
-> **Old:** this plan is out of date. `main` now runs the Rust paper service with SQLite on a Droplet, not Supabase and GitHub Pages. See `FrontEndArchitecture.md` for the current profiles plan.
+> **Old:** this plan is out of date. `main` now runs the Rust paper service with SQLite on a Droplet, not Supabase and GitHub Pages. See `docs/PROFILES_PLAN.md` on `main` for the current profiles plan.
 
 # Handoff: public site, users, and open source
 
