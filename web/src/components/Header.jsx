@@ -1,9 +1,51 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { WalletMultiButton } from '@solana/wallet-adapter-react-ui';
 import GlassDialog from './GlassDialog';
 import { DEVNET_ENABLED } from '../devnet/config';
 import './Header.css';
+
+const LazyWalletPromptButton = lazy(() =>
+  import('./WalletProviders').then((module) => ({ default: module.WalletPromptButton })),
+);
+
+let walletPromptActivated = false;
+
+function HeaderWalletTrigger() {
+  const [loaded, setLoaded] = useState(() => walletPromptActivated);
+  const [autoOpen, setAutoOpen] = useState(false);
+
+  if (!loaded) {
+    return (
+      <button
+        type="button"
+        className="wallet-adapter-button wallet-adapter-button-trigger"
+        onClick={() => {
+          walletPromptActivated = true;
+          setAutoOpen(true);
+          setLoaded(true);
+        }}
+      >
+        Select Wallet
+      </button>
+    );
+  }
+
+  return (
+    <Suspense
+      fallback={
+        <button
+          type="button"
+          className="wallet-adapter-button wallet-adapter-button-trigger"
+          disabled
+        >
+          Loading…
+        </button>
+      }
+    >
+      <LazyWalletPromptButton autoOpen={autoOpen} />
+    </Suspense>
+  );
+}
 
 export default function Header({ title, devnet = false }) {
   const [showDropdown, setShowDropdown] = useState(false);
@@ -30,7 +72,7 @@ export default function Header({ title, devnet = false }) {
           </span>
         </div>
         <div className="header-actions">
-          {!devnet && <WalletMultiButton />}
+          {!devnet && <HeaderWalletTrigger />}
           <div className="profile-menu-container">
             <button
               ref={button}

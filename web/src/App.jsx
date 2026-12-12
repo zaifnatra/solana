@@ -1,17 +1,34 @@
 import './App.css';
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import SearchPage from './pages/SearchPage';
-import ProfilePage from './pages/ProfilePage';
-import FriendsPage from './pages/FriendsPage';
-import MyTokensPage from './pages/MyTokensPage';
-import ArtistPage from './pages/ArtistPage';
-import DevnetPage from './pages/DevnetPage';
 import { DEVNET_ENABLED } from './devnet/config';
 import TradingProvider from './state/TradingProvider';
 import TradeDialog from './components/TradeDialog';
 import { useTrading } from './state/TradingContext';
 import './components/ServiceUI.css';
+
+const SearchPage = lazy(() => import('./pages/SearchPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const FriendsPage = lazy(() => import('./pages/FriendsPage'));
+const MyTokensPage = lazy(() => import('./pages/MyTokensPage'));
+const ArtistPage = lazy(() => import('./pages/ArtistPage'));
+const DevnetRoute = lazy(() =>
+  Promise.all([import('./components/WalletProviders'), import('./pages/DevnetPage')]).then(
+    ([walletModule, pageModule]) => {
+      const WalletProviders = walletModule.default;
+      const DevnetPage = pageModule.default;
+      return {
+        default: function DevnetRoute() {
+          return (
+            <WalletProviders>
+              <DevnetPage />
+            </WalletProviders>
+          );
+        },
+      };
+    },
+  ),
+);
 
 function ActiveTrade() {
   const { tradeIntent, token } = useTrading();
@@ -23,6 +40,16 @@ function ActiveTrade() {
   ) : null;
 }
 
+function RouteFallback() {
+  return (
+    <div className="service-page">
+      <div className="service-column" role="status">
+        <p className="service-muted">Loading…</p>
+      </div>
+    </div>
+  );
+}
+
 function AppRoutes() {
   const { pathname } = useLocation();
   useEffect(() => {
@@ -30,15 +57,17 @@ function AppRoutes() {
   }, [pathname]);
   const { token } = useTrading();
   return (
-    <Routes key={token}>
-      <Route path="/" element={<SearchPage />} />
-      {DEVNET_ENABLED && <Route path="/devnet" element={<DevnetPage />} />}
-      <Route path="/artists/:symbol" element={<ArtistPage />} />
-      <Route path="/profile" element={<ProfilePage />} />
-      <Route path="/friends" element={<FriendsPage />} />
-      <Route path="/my-tokens" element={<MyTokensPage />} />
-      <Route path="*" element={<Navigate to="/" />} />
-    </Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Routes key={token}>
+        <Route path="/" element={<SearchPage />} />
+        {DEVNET_ENABLED && <Route path="/devnet" element={<DevnetRoute />} />}
+        <Route path="/artists/:symbol" element={<ArtistPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/friends" element={<FriendsPage />} />
+        <Route path="/my-tokens" element={<MyTokensPage />} />
+        <Route path="*" element={<Navigate to="/" />} />
+      </Routes>
+    </Suspense>
   );
 }
 
