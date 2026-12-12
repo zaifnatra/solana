@@ -1,3 +1,5 @@
+> **Old:** this plan is out of date. `main` now runs the Rust paper service with SQLite on a Droplet, not Supabase and GitHub Pages. See `FrontEndArchitecture.md` for the current profiles plan.
+
 # Handoff: public site, users, and open source
 
 This file describes how MTL Minted can run as a live product with users while the repo stays public. Use it as the plan when work on the web side starts. Finish the engine first.
