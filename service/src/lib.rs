@@ -20,12 +20,15 @@ use tokio::sync::Semaphore;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
+use metrics::{Admission, Metrics, OrderOutcome};
+
 // Compile the same pure Rust math as the Anchor program; there is no second curve implementation.
 #[path = "../../engine/programs/sol_proj/src/curve.rs"]
 #[rustfmt::skip]
 pub mod curve;
 mod artists;
 pub mod audit;
+pub mod metrics;
 mod outbox;
 mod portfolio;
 
@@ -41,6 +44,7 @@ pub struct AppState {
     capacity: Arc<Semaphore>,
     max_accounts: u64,
     signup_window: Arc<Mutex<(Instant, u32)>>,
+    metrics: Metrics,
 }
 
 #[derive(Debug)]
@@ -124,6 +128,7 @@ impl AppState {
             capacity: Arc::new(Semaphore::new(64)),
             max_accounts,
             signup_window: Arc::new(Mutex::new((Instant::now(), 0))),
+            metrics: Metrics::default(),
         })
     }
 
@@ -133,6 +138,7 @@ impl AppState {
     ) -> Result<T> {
         // SQLite work never blocks a Tokio executor thread. A bounded queue prevents overload.
         let permit = self.capacity.clone().try_acquire_owned().map_err(|_| {
+            self.metrics.record_admission(Admission::Busy);
             ApiError(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Service busy; retry shortly",
@@ -150,6 +156,7 @@ impl AppState {
 }
 
 pub fn router(state: AppState) -> Router {
+    let tracked = state.metrics.clone();
     Router::new()
         .route(
             "/healthz",
@@ -188,6 +195,15 @@ pub fn router(state: AppState) -> Router {
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(response_headers))
         .layer(TraceLayer::new_for_http())
+        .layer(middleware::from_fn_with_state(tracked, metrics::track))
+        .with_state(state)
+}
+
+/// Router for the private metrics listener (`MTL_METRICS_BIND`): `/metrics` only,
+/// and its own scrapes are not counted as traffic.
+pub fn metrics_router(state: AppState) -> Router {
+    Router::new()
+        .route("/metrics", get(metrics))
         .with_state(state)
 }
 
@@ -244,6 +260,7 @@ async fn create_session(State(state): State<AppState>) -> Result<(StatusCode, Js
             *window = (Instant::now(), 0);
         }
         if window.1 >= 30 {
+            state.metrics.record_admission(Admission::SignupWindow);
             return Err(ApiError(
                 StatusCode::TOO_MANY_REQUESTS,
                 "Account creation is busy; retry in one minute",
@@ -252,11 +269,13 @@ async fn create_session(State(state): State<AppState>) -> Result<(StatusCode, Js
         window.1 += 1;
     }
     let cap = state.max_accounts;
+    let metrics = state.metrics.clone();
     state
         .run(move |db| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let count: u64 = tx.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
             if count >= cap {
+                metrics.record_admission(Admission::Capacity);
                 return Err(ApiError(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Paper account capacity reached",
@@ -437,12 +456,44 @@ async fn order(
     headers: HeaderMap,
     Json(request): Json<OrderRequest>,
 ) -> Result<Json<Trade>> {
-    let hash = token_hash(&headers)?;
-    state
-        .run(move |db| execute(db, &hash, request).map(Json))
-        .await
+    let side = match request.side {
+        Side::Buy => "buy",
+        Side::Sell => "sell",
+    };
+    let result = match token_hash(&headers) {
+        Ok(hash) => state.run(move |db| execute(db, &hash, request)).await,
+        Err(error) => Err(error),
+    };
+    let outcome = match &result {
+        Ok((_, true)) => OrderOutcome::Replayed,
+        Ok((_, false)) => OrderOutcome::Filled,
+        Err(error) => order_outcome(error),
+    };
+    state.metrics.record_order(side, outcome);
+    result.map(|(trade, _)| Json(trade))
 }
-fn execute(db: &mut Connection, hash: &str, request: OrderRequest) -> Result<Trade> {
+
+const PRICE_ABOVE_LIMIT: &str = "Price moved above your limit; refresh the quote";
+const PRICE_BELOW_LIMIT: &str = "Price moved below your limit; refresh the quote";
+const NO_PAPER_SOL: &str = "Insufficient paper SOL";
+const NO_TOKENS: &str = "Insufficient token balance";
+const QUOTE_EXPIRED: &str = "Quote expired; request a fresh quote";
+const KEY_REUSED: &str = "Idempotency key already used for a different order";
+
+fn order_outcome(error: &ApiError) -> OrderOutcome {
+    match (error.0, error.1) {
+        (_, PRICE_ABOVE_LIMIT | PRICE_BELOW_LIMIT) => OrderOutcome::PriceMoved,
+        (_, NO_PAPER_SOL | NO_TOKENS) => OrderOutcome::InsufficientFunds,
+        (_, QUOTE_EXPIRED) => OrderOutcome::QuoteExpired,
+        (_, KEY_REUSED) => OrderOutcome::IdempotencyConflict,
+        (StatusCode::SERVICE_UNAVAILABLE, _) => OrderOutcome::Busy,
+        (status, _) if status.is_server_error() => OrderOutcome::Error,
+        _ => OrderOutcome::Rejected,
+    }
+}
+
+/// Settle one order. The flag is true when an identical earlier request is replayed.
+fn execute(db: &mut Connection, hash: &str, request: OrderRequest) -> Result<(Trade, bool)> {
     if Uuid::parse_str(&request.idempotency_key).is_err() {
         return Err(invalid("Idempotency key must be a UUID"));
     }
@@ -458,22 +509,21 @@ fn execute(db: &mut Connection, hash: &str, request: OrderRequest) -> Result<Tra
         .optional()?;
     if let Some(original) = existing {
         if original != serialized {
-            return Err(conflict(
-                "Idempotency key already used for a different order",
-            ));
+            return Err(conflict(KEY_REUSED));
         }
         // A retry remains valid after the quote expires; it returns the committed receipt.
-        return Ok(tx.query_row(
+        let trade = tx.query_row(
             &format!(
                 "SELECT {TRADE_COLUMNS} FROM trades WHERE account_id=?1 AND idempotency_key=?2"
             ),
             params![account_id, request.idempotency_key],
             trade_row,
-        )?);
+        )?;
+        return Ok((trade, true));
     }
     let timestamp = now();
     if request.expires_at <= timestamp || request.expires_at > timestamp + 60 {
-        return Err(conflict("Quote expired; request a fresh quote"));
+        return Err(conflict(QUOTE_EXPIRED));
     }
     let quote = price(
         &tx,
@@ -494,10 +544,10 @@ fn execute(db: &mut Connection, hash: &str, request: OrderRequest) -> Result<Tra
     let (new_cash, new_holding, delta) = match request.side {
         Side::Buy => {
             if quote.total_lamports > request.limit_lamports {
-                return Err(conflict("Price moved above your limit; refresh the quote"));
+                return Err(conflict(PRICE_ABOVE_LIMIT));
             }
             if cash < quote.total_lamports {
-                return Err(invalid("Insufficient paper SOL"));
+                return Err(invalid(NO_PAPER_SOL));
             }
             (
                 cash - quote.total_lamports,
@@ -507,10 +557,10 @@ fn execute(db: &mut Connection, hash: &str, request: OrderRequest) -> Result<Tra
         }
         Side::Sell => {
             if quote.total_lamports < request.limit_lamports {
-                return Err(conflict("Price moved below your limit; refresh the quote"));
+                return Err(conflict(PRICE_BELOW_LIMIT));
             }
             if holding < request.quantity {
-                return Err(invalid("Insufficient token balance"));
+                return Err(invalid(NO_TOKENS));
             }
             (
                 cash.checked_add(quote.total_lamports)
@@ -558,7 +608,7 @@ fn execute(db: &mut Connection, hash: &str, request: OrderRequest) -> Result<Tra
     )?;
     outbox::append(&tx, &trade, supply_after)?;
     tx.commit()?;
-    Ok(trade)
+    Ok((trade, false))
 }
 async fn orders(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>> {
     let hash = token_hash(&headers)?;
@@ -571,13 +621,14 @@ async fn orders(State(state): State<AppState>, headers: HeaderMap) -> Result<Jso
 }
 
 async fn metrics(State(state): State<AppState>) -> Result<impl IntoResponse> {
-    let snapshot = state.run(|db| {
+    let mut snapshot = state.run(|db| {
         let accounts: u64 = db.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
         let markets: u64 = db.query_row("SELECT COUNT(*) FROM markets", [], |r| r.get(0))?;
         let trades: u64 = db.query_row("SELECT COUNT(*) FROM trades", [], |r| r.get(0))?;
         let reserves: u64 = db.query_row("SELECT COALESCE(SUM(reserve),0) FROM markets", [], |r| r.get(0))?;
         Ok(format!("# HELP mtl_accounts Number of paper accounts.\n# TYPE mtl_accounts gauge\nmtl_accounts {accounts}\n# HELP mtl_markets Number of paper markets.\n# TYPE mtl_markets gauge\nmtl_markets {markets}\n# HELP mtl_trades_total Committed paper trades.\n# TYPE mtl_trades_total counter\nmtl_trades_total {trades}\n# HELP mtl_reserve_lamports Aggregate paper reserve lamports.\n# TYPE mtl_reserve_lamports gauge\nmtl_reserve_lamports {reserves}\n"))
     }).await?;
+    state.metrics.render(&mut snapshot);
     Ok((
         [(
             header::CONTENT_TYPE,
