@@ -16,6 +16,7 @@ bounds keep response amounts within JavaScript's safe integer range.
 | GET | `/metrics` (outside API prefix) | No | Aggregate Prometheus account/market/trade/reserve metrics |
 | GET | `/artists` | Optional bearer | Discover artists and current paper-market state |
 | GET | `/artists/{symbol}` | Optional bearer | Artist details and latest 100 releases |
+| PUT | `/artists/{symbol}` | Bearer, owner only | Replace editable artist metadata and featured release selection |
 | POST | `/artists` | Bearer | Register one creator-owned paper market |
 | GET / PUT | `/profile` | Bearer | Read or edit the current profile |
 | PUT | `/artists/{symbol}/follow` | Bearer | Idempotently follow/unfollow |
@@ -210,6 +211,25 @@ resolved during validation. Image URLs may
 also be safe single filenames below `/images/`, with no traversal. An empty image
 URL defaults to `/images/user_profile.webp`. The service stores URLs but does not
 fetch them; media availability and rights remain the publisher's responsibility.
+
+## Edit an artist page
+
+`PUT /artists/{symbol}` accepts `name`, `genre`, `description`, `bio`, `image_url`,
+`website_url`, `music_url`, and `featured_release_id` (a release ID or `null`).
+Send the full metadata form; existing registration text/URL limits apply. A blank
+image uses `/images/user_profile.webp`. A featured release must already be published
+by that same artist; `null` clears it. Responses are `{artist,mode:"paper"}`.
+
+Only the owning paper account can edit. Demo artists have no claimable owner.
+The symbol, username, owner, supply, reserve, holdings and receipts are immutable
+through this endpoint; unknown fields are rejected. Metadata and selection update
+atomically. Retrying the original registration still recovers the current artist
+after edits because its original registration payload is retained separately.
+
+Artist objects include nullable `featured_release_id`. `GET /artists/{symbol}`
+also includes `featured_release` (the published release object or `null`). It is
+visible anonymously and does not create another release or reorder the feed.
+Artist imagery uses URLs only; this endpoint does not upload or fetch files.
 
 ## Current profile
 

@@ -21,6 +21,11 @@ CI runs these on every pull request. Run the ones for your change before you pus
 
 The engine checks need Rust, the Solana CLI (2.3.x), and Anchor 0.32.1. See [Run it](README.md#run-it). If you do not have them, CI runs the checks for you.
 
+After artist-page API/UI changes, run `npm run test:artist:browser` in `web/`
+against a disposable service (`MTL_TEST_URL`, as for `test:e2e`). It covers editing,
+validation, featured-release selection/clearing, reload persistence, anonymous
+viewing and responsive layouts. It creates paper accounts and releases.
+
 ## Where things go
 
 - Engine logic: `engine/programs/sol_proj/src/`. Put pure math in `curve.rs` and add a unit test.

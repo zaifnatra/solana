@@ -40,6 +40,8 @@ export async function api(path, { token = '', method = 'GET', body } = {}) {
 }
 export const getArtists = (token) => api('artists', { token });
 export const getArtist = (symbol, token) => api(`artists/${encodeURIComponent(symbol)}`, { token });
+export const updateArtist = (token, symbol, body) =>
+  api(`artists/${encodeURIComponent(symbol)}`, { token, method: 'PUT', body });
 export const createPaperAccount = () => api('sessions', { method: 'POST', body: {} });
 export const getAccount = (token) => api('account', { token });
 export const getOrders = (token) => api('orders', { token });

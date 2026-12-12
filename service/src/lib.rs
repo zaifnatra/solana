@@ -92,7 +92,7 @@ impl AppState {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > 3 {
+        if version > 4 {
             return Err(invalid("Database schema is newer than this service"));
         }
         if version < 1 {
@@ -104,6 +104,9 @@ impl AppState {
         if version < 3 {
             tx.execute_batch(include_str!("../migrations/003.sql"))?;
             audit::backfill(&tx).map_err(audit::api_error)?;
+        }
+        if version < 4 {
+            tx.execute_batch(include_str!("../migrations/004.sql"))?;
         }
         audit::check_database(&tx).map_err(audit::api_error)?;
         tx.commit()?;
@@ -149,7 +152,10 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/artists",
             get(artists::list).post(artists::register),
         )
-        .route("/api/v1/artists/{symbol}", get(artists::detail))
+        .route(
+            "/api/v1/artists/{symbol}",
+            get(artists::detail).put(artists::update),
+        )
         .route(
             "/api/v1/artists/{symbol}/follow",
             axum::routing::put(artists::follow),
