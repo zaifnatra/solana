@@ -1,0 +1,53 @@
+# Alertmanager routing for MTL Minted (decision 4 in docs/POSTGRES_MONITORING_PLAN.md).
+# render.sh fills the four ${...} values from the environment at container start.
+# Secrets are never in this file: the chat webhook, SMTP password and heartbeat
+# URL are read from files under /run/secrets (Compose secrets).
+global:
+  smtp_smarthost: '${SMTP_SMARTHOST}'
+  smtp_from: '${ALERT_EMAIL_FROM}'
+  smtp_auth_username: '${SMTP_USERNAME}'
+  smtp_auth_password_file: /run/secrets/smtp_password
+  smtp_require_tls: true
+
+route:
+  receiver: chat
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 24h
+  routes:
+    # Watchdog goes only to the external heartbeat check, every minute.
+    - matchers: ['severity="watchdog"']
+      receiver: heartbeat
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+    - matchers: ['severity="critical"']
+      receiver: chat-and-email
+      group_wait: 10s
+      repeat_interval: 4h
+
+# A full disk already pages; don't also send the 80% warning for the same filesystem.
+inhibit_rules:
+  - source_matchers: ['alertname="DiskFull"']
+    target_matchers: ['alertname="DiskFilling"']
+    equal: [instance, mountpoint]
+
+receivers:
+  - name: chat
+    discord_configs:
+      - webhook_url_file: /run/secrets/chat_webhook_url
+        send_resolved: true
+
+  - name: chat-and-email
+    discord_configs:
+      - webhook_url_file: /run/secrets/chat_webhook_url
+        send_resolved: true
+    email_configs:
+      - to: '${ALERT_EMAIL_TO}'
+        send_resolved: true
+
+  - name: heartbeat
+    webhook_configs:
+      - url_file: /run/secrets/heartbeat_url
+        send_resolved: false

@@ -1,0 +1,113 @@
+# Run from this directory: promtool test rules mtl.test.yml (CI runs it in the monitoring job).
+rule_files:
+  - ../rules/mtl.yml
+evaluation_interval: 1m
+
+tests:
+  - name: site down fires after 2 minutes
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-https",instance="https://example.test/readyz",host="app"}'
+        values: '1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: SiteDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: SiteDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: blackbox-https
+              instance: https://example.test/readyz
+              host: app
+            exp_annotations:
+              summary: The public /readyz check is failing.
+              runbook: deploy/monitoring/README.md#site-down
+
+  - name: error rate needs both a high ratio and real traffic
+    interval: 1m
+    input_series:
+      # 1 request/s, of which 0.1/s fail: 10% errors.
+      - series: 'mtl_http_requests_total{route="/api/v1/orders",method="POST",status="200"}'
+        values: '0+54x30'
+      - series: 'mtl_http_requests_total{route="/api/v1/orders",method="POST",status="500"}'
+        values: '0+6x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HighErrorRate
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than 2% of service requests return 5xx.
+              runbook: deploy/monitoring/README.md#high-error-rate
+
+  - name: one failure on a quiet site does not alert
+    interval: 1m
+    input_series:
+      - series: 'mtl_http_requests_total{route="/x",method="GET",status="200"}'
+        values: '0+1x30'
+      - series: 'mtl_http_requests_total{route="/x",method="GET",status="500"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  - name: disk alerts at 80% and 90%
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{host="app",instance="10.0.0.2:9100",job="node",mountpoint="/",fstype="ext4",device="/dev/vda1"}'
+        values: '100x30'
+      - series: 'node_filesystem_avail_bytes{host="app",instance="10.0.0.2:9100",job="node",mountpoint="/",fstype="ext4",device="/dev/vda1"}'
+        values: '5x30'
+      # tmpfs is ignored even when full.
+      - series: 'node_filesystem_size_bytes{host="app",instance="10.0.0.2:9100",job="node",mountpoint="/run",fstype="tmpfs",device="tmpfs"}'
+        values: '100x30'
+      - series: 'node_filesystem_avail_bytes{host="app",instance="10.0.0.2:9100",job="node",mountpoint="/run",fstype="tmpfs",device="tmpfs"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DiskFull
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              host: app
+              instance: 10.0.0.2:9100
+              job: node
+              mountpoint: /
+              fstype: ext4
+              device: /dev/vda1
+            exp_annotations:
+              summary: A filesystem is more than 90% full.
+              runbook: deploy/monitoring/README.md#disk-filling-or-full
+      - eval_time: 20m
+        alertname: DiskFilling
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              host: app
+              instance: 10.0.0.2:9100
+              job: node
+              mountpoint: /
+              fstype: ext4
+              device: /dev/vda1
+            exp_annotations:
+              summary: A filesystem is more than 80% full.
+              runbook: deploy/monitoring/README.md#disk-filling-or-full
+
+  - name: watchdog always fires
+    interval: 1m
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels:
+              severity: watchdog
+            exp_annotations:
+              summary: Always firing, to prove the alert pipeline works.
+              runbook: deploy/monitoring/README.md#watchdog

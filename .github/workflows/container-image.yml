@@ -103,6 +103,8 @@ jobs:
         with:
           context: .
           target: runtime
+          build-args: |
+            MTL_BUILD_REVISION=${{ github.sha }}
           platforms: ${{ github.event_name == 'workflow_dispatch' && inputs.platforms || (github.event_name == 'release' && 'linux/amd64,linux/arm64' || 'linux/amd64') }}
           push: ${{ github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
           tags: ${{ steps.metadata.outputs.tags }}
