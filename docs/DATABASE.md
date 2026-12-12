@@ -1,7 +1,7 @@
 # SQLite storage
 
 The paper service owns one SQLite database. Schema source is
-`service/migrations/001.sql` through `003.sql`; migrations are embedded at compile
+`service/migrations/001.sql` through `005.sql`; migrations are embedded at compile
 time. There is no Prisma, Supabase, ORM migration CLI or external database server.
 
 ## Tables and relationships
@@ -17,6 +17,7 @@ time. There is no Prisma, Supabase, ORM migration CLI or external database serve
 | `follows` | `(account_id, symbol)` primary key to accounts/artists | Current follow set, not an activity log |
 | `releases` | UUID `id`; artist symbol foreign key; unique `(symbol, idempotency_key)` | Creator-authored release updates and their retry payloads |
 | `trade_audit` | `(account_id, sequence)` primary key; unique trade foreign key | Ordered per-account receipt hashes and predecessors |
+| `analytics_outbox` | Monotonic sequence; unique `event_id` references trades | Private, market-level paper event payloads and future broker delivery state |
 
 An account has one profile, many holdings/trades/follows and at most one owned
 artist. Each artist has one market, many followers and releases. Markets need not
@@ -29,11 +30,13 @@ Foreign keys have no cascading delete behavior. There is no account deletion API
 `AppState::open` opens the file, enables WAL, foreign keys, FULL synchronous writes
 and a five-second busy timeout, then takes one `IMMEDIATE` transaction:
 
-1. Read `PRAGMA user_version`; reject versions newer than 3.
+1. Read `PRAGMA user_version`; reject versions newer than 5.
 2. Apply missing migrations in order: v1 trading tables and legacy markets; v2
    profiles/social tables and separately named showcase markets; v3 audit journal.
 3. Backfill v3 receipt chains in trade insertion order when upgrading older data.
-4. Verify audit consistency, then commit and allow the HTTP listener to start.
+4. Add v4 artist featuring and v5 analytics outbox. Backfill one v5 event per
+   historical receipt in insertion order, without modifying the receipt or hash.
+5. Verify audit consistency, then commit and allow the HTTP listener to start.
 
 A failed migration/check rolls back the transaction and prevents startup. Existing
 cash, holdings, asset identities and receipts are preserved; v3 only baselines
@@ -48,13 +51,17 @@ Do not edit a deployed migration or lower `user_version` to bypass incompatibili
 
 All amounts are integer lamports or whole tokens. Checked Rust arithmetic and SQL
 constraints protect nonnegative cash/reserves/holdings and market supply bounds.
-Settlement updates account cash, holdings, market supply/reserve, receipt and audit
-entry in one transaction. Trades use account-scoped exact-body idempotency.
+Settlement updates account cash, holdings, market supply/reserve, receipt, audit
+entry and outbox event in one transaction. Trades use account-scoped exact-body
+idempotency; a retry returns the existing receipt without a second event.
 
 - Each market's reserve is the shared curve's area from zero to supply.
 - Aggregate holdings equal market supply.
 - Issued practice SOL equals account cash + reserves + recorded fees.
 - Each trade has one hash-linked audit entry. Triggers reject journal updates/deletes.
+- Each trade has one private outbox event. Updates cannot change its payload;
+  only delivery metadata may change. Kafka delivery is not part of this schema
+  change.
 
 The audit startup check verifies receipt chains; it is not a substitute for all
 accounting checks performed by tests and backup verification. A database owner can

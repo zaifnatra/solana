@@ -26,6 +26,7 @@ use uuid::Uuid;
 pub mod curve;
 mod artists;
 pub mod audit;
+mod outbox;
 mod portfolio;
 
 pub const INITIAL_CASH: u64 = 100_000_000_000;
@@ -96,7 +97,7 @@ impl AppState {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > 4 {
+        if version > 5 {
             return Err(invalid("Database schema is newer than this service"));
         }
         if version < 1 {
@@ -111,6 +112,10 @@ impl AppState {
         }
         if version < 4 {
             tx.execute_batch(include_str!("../migrations/004.sql"))?;
+        }
+        if version < 5 {
+            tx.execute_batch(include_str!("../migrations/005.sql"))?;
+            outbox::backfill(&tx)?;
         }
         audit::check_database(&tx).map_err(audit::api_error)?;
         tx.commit()?;
@@ -546,6 +551,12 @@ fn execute(db: &mut Connection, hash: &str, request: OrderRequest) -> Result<Tra
     tx.execute("INSERT INTO trades(id,account_id,idempotency_key,request_json,symbol,side,quantity,gross_lamports,fee_lamports,total_lamports,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
         params![trade.id,account_id,request.idempotency_key,serialized,trade.symbol,trade.side,trade.quantity,trade.gross_lamports,trade.fee_lamports,trade.total_lamports,trade.created_at])?;
     audit::append(&tx, &account_id, &trade).map_err(audit::api_error)?;
+    let supply_after: u64 = tx.query_row(
+        "SELECT supply FROM markets WHERE symbol=?1",
+        [&trade.symbol],
+        |row| row.get(0),
+    )?;
+    outbox::append(&tx, &trade, supply_after)?;
     tx.commit()?;
     Ok(trade)
 }

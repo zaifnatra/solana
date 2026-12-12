@@ -250,12 +250,20 @@ local development stack does not verify a published image, TLS installation,
 production host, or disaster recovery. Run the full container/restore acceptance
 workflow for each release; do not infer current deployment status from old QA notes.
 
-## Schema 3 audit migration
+## Schema upgrades and audit migration
+
+Schema 5 adds a private paper-trade analytics outbox and backfills one event per
+existing receipt in insertion order. It leaves receipts, audit hashes and balances
+unchanged. The event payload contains market-level data only. No Kafka connection
+or background relay is enabled by this revision. Backfill adds storage and startup
+work proportional to historical trade count; take and verify a backup before the
+upgrade. An older service rejects schema 5, so rollback requires a compatible
+pre-upgrade backup in a new volume. The matching audit CLI accepts schemas 3–5.
 
 Schema 4 adds a nullable featured-release reference and artist-page editing. It
 preserves existing artists, releases, trading balances and audit hashes; no release
-is featured automatically. Take a verified backup before upgrading. This revision's
-audit CLI accepts schemas 3 and 4; older service revisions reject schema 4, so a
+is featured automatically. Take a verified backup before upgrading. The current
+audit CLI accepts schemas 3–5; older service revisions reject schema 4, so a
 rollback requires the compatible pre-upgrade backup in a new volume.
 
 Use the deployment scripts from the same revision as the image. The new runtime

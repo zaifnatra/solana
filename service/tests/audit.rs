@@ -80,6 +80,22 @@ fn hash_format_matches_independent_python_sha256_vector() {
 #[test]
 fn migration_preserves_receipts_and_balances_and_restarts_deterministically() {
     let (_dir, path, db) = migrated(3);
+    let mut events = db
+        .prepare("SELECT payload_json FROM analytics_outbox ORDER BY rowid")
+        .unwrap();
+    let events: Vec<Value> = events
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
+        .collect();
+    assert_eq!(events.len(), 3);
+    for (index, event) in events.iter().enumerate() {
+        assert_eq!(event["event_id"], format!("trade-{}", index + 1));
+        assert_eq!(event["supply_after"], (index + 1).to_string());
+        assert_eq!(event["source"], "paper");
+        assert_eq!(event["type"], "trade.executed");
+        assert!(event.get("account_id").is_none());
+    }
     let head = audit::checkpoint(&db, "alice").unwrap();
     assert_eq!(head.sequence, 3);
     assert_eq!(
@@ -183,7 +199,7 @@ fn missing_receipt_and_schema_newer_than_service_are_rejected() {
     db.execute("DELETE FROM trades WHERE id='trade-1'", [])
         .unwrap();
     assert!(audit::check_database(&db).is_err());
-    db.execute_batch("PRAGMA user_version=5").unwrap();
+    db.execute_batch("PRAGMA user_version=6").unwrap();
     assert!(AppState::open(path, 100).is_err());
 }
 #[test]
@@ -336,7 +352,7 @@ async fn audit_write_failure_rolls_back_all_settlement_state() {
             .unwrap(),
         INITIAL_CASH
     );
-    for table in ["trades", "trade_audit", "holdings"] {
+    for table in ["trades", "trade_audit", "holdings", "analytics_outbox"] {
         assert_eq!(
             db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
                 .get::<_, u64>(0))
@@ -361,4 +377,55 @@ async fn audit_write_failure_rolls_back_all_settlement_state() {
         StatusCode::OK
     );
     audit::check_database(&db).unwrap();
+}
+
+#[tokio::test]
+async fn outbox_write_failure_rolls_back_trade_and_audit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.sqlite3");
+    let app = router(AppState::open(&path, 100).unwrap());
+    let token = session(&app).await;
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TRIGGER fail_outbox BEFORE INSERT ON analytics_outbox BEGIN SELECT RAISE(ABORT,'injected failure'); END;").unwrap();
+    assert_eq!(
+        call(&app, "POST", "/api/v1/orders", &token, order())
+            .await
+            .0,
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(
+        db.query_row("SELECT cash FROM accounts", [], |r| r.get::<_, u64>(0))
+            .unwrap(),
+        INITIAL_CASH
+    );
+    for table in ["trades", "trade_audit", "holdings", "analytics_outbox"] {
+        assert_eq!(
+            db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r
+                .get::<_, u64>(0))
+                .unwrap(),
+            0
+        );
+    }
+    assert_eq!(
+        db.query_row(
+            "SELECT supply+reserve FROM markets WHERE symbol='ECHO'",
+            [],
+            |r| r.get::<_, u64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    db.execute_batch("DROP TRIGGER fail_outbox").unwrap();
+    assert_eq!(
+        call(&app, "POST", "/api/v1/orders", &token, order())
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM analytics_outbox", [], |r| r
+            .get::<_, u64>(0))
+            .unwrap(),
+        1
+    );
 }

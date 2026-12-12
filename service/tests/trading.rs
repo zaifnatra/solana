@@ -392,12 +392,37 @@ async fn persists_accounts_balances_and_idempotency_across_restart() {
     let token = session(&app).await;
     let request = order("buy", 10, INITIAL_CASH);
     let first = call(&app, "POST", "/api/v1/orders", &token, request.clone()).await;
+    assert_eq!(first.0, StatusCode::OK);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let payload: String = db
+        .query_row("SELECT payload_json FROM analytics_outbox", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let event: Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(event["event_id"], first.1["id"]);
+    assert_eq!(event["source"], "paper");
+    assert_eq!(event["market"], "ECHO");
+    assert_eq!(event["quantity"], "10");
+    assert_eq!(event["supply_after"], "10");
+    assert!(event.get("account_id").is_none());
+    assert!(event.get("idempotency_key").is_none());
     drop(app);
     let reopened = router(AppState::open(&path, 100).unwrap());
     assert_eq!(cash(&reopened, &token).await, INITIAL_CASH - 52_500_000);
     assert_eq!(
         call(&reopened, "POST", "/api/v1/orders", &token, request).await,
         first
+    );
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM analytics_outbox", [], |row| row
+            .get::<_, u64>(0))
+            .unwrap(),
+        1
+    );
+    assert!(
+        db.execute("UPDATE analytics_outbox SET payload_json='{}'", [])
+            .is_err()
     );
 }
 
