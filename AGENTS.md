@@ -11,6 +11,13 @@ There is no Supabase dependency, password login, real-money mode, or Node API se
 - [Configuration](docs/CONFIGURATION.md), [API](docs/API.md), [database](docs/DATABASE.md).
 - [Testing](docs/TESTING.md), [deployment](docs/DEPLOYMENT.md), [contributing](CONTRIBUTING.md).
 
+## Taking on an issue
+
+Several people and agents work in parallel. Before your first edit, follow the rules in
+the pinned issue [#32](https://github.com/zaifnatra/solana/issues/32). Claim one issue
+by assigning yourself and posting a `CLAIM` comment that gives the agent name, branch
+and files. Edit only the files you claimed. Comment `RELEASED` when you stop early.
+
 ## Code map
 
 | Path | Responsibility |
