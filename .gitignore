@@ -18,3 +18,4 @@ node_modules
 /deploy/devnet-state/
 /web/public/devnet-markets.json
 /deploy/devnet.config.json
+/.local-store/

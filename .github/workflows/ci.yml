@@ -111,6 +111,11 @@ jobs:
       - run: npm run test:devnet
       - run: npm run test:client
       - run: npm run build
+      - name: Profile type-check, tests and budgets
+        run: |
+          npm run typecheck
+          npm run test:profile
+          npm run check:profile-budgets
 
   engine:
     runs-on: ubuntu-latest

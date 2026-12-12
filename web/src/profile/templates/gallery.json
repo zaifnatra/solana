@@ -1,0 +1,75 @@
+{
+  "id": "gallery",
+  "name": {
+    "en": "Gallery",
+    "fr": "Galerie"
+  },
+  "description": {
+    "en": "Large NFT hero, quiet text, generous spacing",
+    "fr": "Grande œuvre en vedette, texte sobre et espaces généreux"
+  },
+  "artistOnly": false,
+  "theme": {
+    "colors": {
+      "page": "#0c0d11",
+      "surface": "#15171e",
+      "text": "#f4f1ea",
+      "muted": "#9b988f",
+      "accent": "#d9b36c",
+      "border": "#262934"
+    },
+    "radius": {
+      "block": 20,
+      "image": 14,
+      "button": 12
+    },
+    "border": {
+      "width": 1,
+      "style": "solid"
+    },
+    "font": {
+      "heading": "fraunces",
+      "body": "inter",
+      "scale": 1
+    },
+    "spacing": {
+      "gap": 22,
+      "padding": 26
+    },
+    "shadow": "soft"
+  },
+  "background": {
+    "type": "gradient",
+    "angle": 160,
+    "stops": [
+      { "color": "#0c0d11", "at": 0 },
+      { "color": "#14161e", "at": 100 }
+    ]
+  },
+  "layout": [
+    {
+      "type": "identity",
+      "size": { "w": 2, "h": 1 },
+      "avatarShape": "circle",
+      "showUsername": true
+    },
+    {
+      "type": "bio",
+      "size": { "w": 2, "h": 1 }
+    },
+    {
+      "type": "nfts",
+      "size": { "w": 4, "h": 2 },
+      "view": "hero"
+    },
+    {
+      "type": "tokens",
+      "size": { "w": 2, "h": 1 },
+      "view": "list"
+    },
+    {
+      "type": "links",
+      "size": { "w": 2, "h": 1 }
+    }
+  ]
+}
