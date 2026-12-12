@@ -19,7 +19,8 @@ credential rotation, or revocation endpoint. Do not use it as a real-money servi
 
 The browser stores raw paper bearer credentials in localStorage; an XSS or access
 to that browser profile can expose them. Pending paper requests use per-tab
-sessionStorage; devnet recovery records use separate localStorage keys. Treat
+sessionStorage, and each holds a copy of the credential it was sent with until its
+result is known; devnet recovery records use separate localStorage keys. Treat
 browser failure captures, receipt exports, database files and backups as private.
 Never put keypairs, seed phrases or private RPC tokens in `VITE_*` values: those
 are compiled into public JavaScript. See [configuration](docs/CONFIGURATION.md).
