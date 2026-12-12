@@ -53,6 +53,7 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npm run test:e2e
+          npm run test:recovery:browser
       - name: Mocked devnet browser checks
         working-directory: web
         run: |
@@ -101,6 +102,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run test:devnet
+      - run: npm run test:client
       - run: npm run build
 
   engine:

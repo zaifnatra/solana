@@ -12,6 +12,8 @@
     "format": "prettier --write src vite.config.js",
     "format:check": "prettier --check src vite.config.js",
     "test:devnet": "node --test tests/devnet.test.mjs",
+    "test:client": "node --test tests/client.test.mjs",
+    "test:recovery:browser": "node scripts/recovery-browser.mjs",
     "test:devnet:browser": "node scripts/devnet-browser-smoke.mjs"
   },
   "dependencies": {
