@@ -7,8 +7,9 @@ Grafana monitoring. It was written against `main` at `6807054` (schema 5).
 This reverses a documented decision: [DigitalOcean plan](DIGITALOCEAN_PLAN.md),
 [database](DATABASE.md), the [profiles plan](PROFILES_PLAN.md) and
 [analytics](ANALYTICS.md) all assume one SQLite file on one host. All four decisions
-were approved on 2026-12-12 ([#39](https://github.com/zaifnatra/solana/issues/39));
-see [Decisions](#decisions).
+were approved on 2026-12-12 ([#39](https://github.com/zaifnatra/solana/issues/39)),
+and the budget was then lowered to about $27/month by using free tiers for everything
+except the database; see [Decisions](#decisions).
 
 ## 1. Goals and non-goals
 
@@ -22,7 +23,8 @@ Goals:
   Backups are verified automatically.
 - Prometheus and Grafana show service, database, host and edge health, and alert a
   person when something is wrong.
-- The total stays within about $45 a month.
+- The total stays within about $30 a month. Managed PostgreSQL is the only new paid
+  service; monitoring, alerting and off-provider dumps use free tiers.
 
 Non-goals:
 - More than one app instance, read replicas, standby nodes, or automatic failover.
@@ -38,38 +40,39 @@ flowchart LR
     U[Visitors] -- HTTPS --> C[Caddy]
     subgraph App["App Droplet"]
         C --> N[nginx gateway] --> S[mtl service]
-        NE1[node_exporter]
-        CA[cAdvisor]
+        AL[Grafana Alloy agent]
+        BK[Backup job: nightly dump + weekly restore test]
     end
     subgraph DB["Managed PostgreSQL (single node)"]
         P[(PostgreSQL)]
         MB[Provider backups + PITR]
     end
-    subgraph Mon["Monitoring Droplet"]
-        PR[Prometheus] --> AM[Alertmanager]
-        G[Grafana] --> PR
-        BB[blackbox_exporter]
-        PE[postgres_exporter]
-        NE2[node_exporter]
-        D[Nightly dump + weekly restore test]
-        V[(Volume: Prometheus data, dumps)]
+    subgraph GC["Grafana Cloud (free tier)"]
+        M[(Metrics store)] --> R[Alert rules] --> AM[Alertmanager]
+        G[Grafana dashboards] --> M
     end
     S -- "VPC, TLS" --> P
-    PE -- "VPC, TLS" --> P
-    D -- "VPC, TLS, read-only" --> P
-    PR -- "VPC scrapes" --> S & NE1 & CA & C
-    BB -- "public HTTPS probe" --> C
+    BK -- "VPC, TLS, read-only" --> P
+    BK -- "HTTPS" --> R2[(Cloudflare R2, free tier: dumps)]
+    AL -- "scrapes on the Docker networks" --> S & C
+    AL -- "remote write, HTTPS" --> M
     AM --> A[Chat + email]
-    AM -. "watchdog heartbeat" .-> HC[External check service]
+    AM -. "watchdog heartbeat" .-> HC[healthchecks.io]
+    UR[UptimeRobot] -- "public HTTPS check" --> C
 ```
 
-- **Two Droplets and one managed cluster in one VPC,** all in the same region. The
-  cluster accepts connections only from its trusted sources: the app Droplet and
-  the monitoring Droplet. The monitoring Droplet has no public ports except SSH,
-  and SSH is restricted by DigitalOcean Cloud Firewall to the operators' addresses.
-- **Monitoring runs on its own small Droplet,** not on the app host. That way it still
-  reports when the app host is overloaded or down. It also holds the independent
-  database dumps, so they don't live inside the database provider's account.
+- **One Droplet and one managed cluster in one VPC,** in the same region. The cluster
+  accepts connections only from the app Droplet (its trusted source).
+- **Monitoring is hosted on the Grafana Cloud free tier,** not on our own Droplet. A
+  Grafana Alloy agent on the app Droplet scrapes the service, Caddy, the host and the
+  containers over the Docker networks, and sends the metrics out over HTTPS. Nothing
+  new is published on the host. Alert rules and Alertmanager run in Grafana Cloud, so
+  alerts still fire when the app Droplet is down: missing metrics are an alert of
+  their own.
+- **Independent dumps go to Cloudflare R2's free tier,** outside both the database
+  provider and DigitalOcean.
+- **Two outside checks** watch the watchers: UptimeRobot (free) probes the public
+  site, and healthchecks.io (free) expects the watchdog heartbeat.
 
 ## 3. Service changes
 
@@ -173,8 +176,8 @@ it takes.
 - **Plan:** the smallest single-node Managed PostgreSQL plan, in the same region and
   VPC as the app Droplet. Pin the PostgreSQL major version the provider offers, and
   record it in the runbook. Resize later if the metrics call for it.
-- **Network:** trusted sources are the app Droplet and the monitoring Droplet (by
-  tag). Clients use the private hostname; the public endpoint isn't used.
+- **Network:** the only trusted source is the app Droplet (by tag). Clients use the
+  private hostname; the public endpoint isn't used.
 - **TLS:** required. Clients verify the server with the provider's CA certificate.
 - **Roles,** created by an operator with the provider's admin user, whose password
   stays with the operator:
@@ -192,17 +195,18 @@ it takes.
 | Layer | What | Covers |
 | --- | --- | --- |
 | Provider backups | Daily backups plus point-in-time recovery (about 7 days; confirm retention in phase 0). Restoring creates a new cluster at a chosen moment | RPO ≤ 5 min for most failures |
-| Independent dump | Nightly `pg_dump -Fc` as `mtl_audit` from the monitoring Droplet to its attached Volume, kept for 30 days | Loss of the cluster or of the provider account's backups; a copy outside the database provider |
-| Restore test | Weekly: restore the latest dump into a throwaway local PostgreSQL container on the monitoring Droplet, then run `mtl-audit check-db` against it | Proves the dumps are usable |
+| Independent dump | Nightly `pg_dump -Fc` as `mtl_audit` from a backup container on the app Droplet, uploaded to a private Cloudflare R2 bucket (free tier, about 10 GB). An R2 lifecycle rule deletes dumps after 30 days | Loss of the cluster or of the provider account's backups; a copy outside DigitalOcean |
+| Restore test | Weekly, at night: download the latest dump, restore it into a throwaway, memory-limited PostgreSQL container on the app Droplet, run `mtl-audit check-db`, then delete the container | Proves the dumps are usable |
 | Manual drill | Quarterly: restore the cluster to a chosen minute as a new cluster, run `mtl-audit check-db`, record the time taken, delete the copy | Proves RTO ≤ 4 h is real |
 
-The dump and restore jobs write their last success time and result as node_exporter
-textfile metrics, so they get alerts. This replaces `deploy/backup.sh` and
+The dump and restore jobs push their last success time and result as metrics through
+the Alloy agent, so they get alerts. This replaces `deploy/backup.sh` and
 `deploy/verify_backup.py`; `restore-check.sh` and `restore-volume.sh` get
-PostgreSQL equivalents.
+PostgreSQL equivalents. The R2 key is scoped to the one bucket, with write and read
+only, and lives in a secret file on the app Droplet.
 
-The scripts and Compose files for these jobs live in `deploy/monitoring/`, so the
-monitoring Droplet can be rebuilt. No credentials go in the repository.
+The backup container's scripts and Compose file live in `deploy/database/`. No
+credentials go in the repository.
 
 ## 6. App Droplet changes
 
@@ -214,17 +218,23 @@ monitoring Droplet can be rebuilt. No credentials go in the repository.
 - New variables are forwarded explicitly and documented, as `AGENTS.md` requires:
   `MTL_DATABASE_URL`, `MTL_DATABASE_POOL_SIZE`, `MTL_METRICS_BIND`, and the CA file
   path. Update `deploy/production.env.example` and `docs/CONFIGURATION.md`.
-- `deploy/backup.sh` no longer runs on the app host. It points operators to the
-  backup section of the deployment guide.
+- A `backup` container (phase 4) on the `database` network plus an egress network
+  for R2 runs the nightly dump and weekly restore test. `mtl` itself keeps no
+  internet egress.
+- The Alloy agent (phase 1b) joins the internal `backend` network to scrape `mtl`
+  and an egress network to reach Grafana Cloud. It doesn't publish any port.
+- After cutover, the Droplet holds no data, so **turn off DigitalOcean Droplet
+  backups** (saves about $3.60/month). Keep them until the SQLite volume's 30-day
+  retention ends.
 
 ## 7. Monitoring
 
 ### Exposing service metrics
 
-`/metrics` stays `404` through nginx. The service gets a second listener,
-`MTL_METRICS_BIND` (for example `0.0.0.0:9464` inside the container), and Compose
-publishes it only on the app Droplet's VPC address. Cloud Firewall allows it only
-from the monitoring Droplet.
+`/metrics` stays `404` through nginx. The service has a second listener,
+`MTL_METRICS_BIND` (`0.0.0.0:9464` inside the container), reachable only on the
+internal `backend` network, where the Alloy agent scrapes it. No metrics port is
+published on the host.
 
 ### New service metrics
 
@@ -249,68 +259,77 @@ tokens, symbols entered by users, or IP addresses.
 
 ### Exporters and scrape targets
 
-| Target | Where | Port (VPC only) |
-| --- | --- | --- |
-| mtl service | app | 9464 |
-| node_exporter | app, monitoring | 9100 |
-| cAdvisor (container memory vs the 512 MB limit) | app | 8081 |
-| Caddy built-in metrics (edge status codes and latency) | app | 2019 |
-| postgres_exporter (connections, locks, deadlocks, database size, transaction rates) | monitoring, connecting to the cluster as `mtl_monitor` | 9187 (local) |
-| Dump and restore-test results via node_exporter's textfile collector | monitoring | 9100 |
-| blackbox_exporter: public `/readyz` over HTTPS, and TLS expiry | monitoring | none (it probes) |
+Everything is collected by one Grafana Alloy container on the app Droplet:
+
+| Source | How |
+| --- | --- |
+| mtl service | scrape `mtl:9464` on the `backend` network |
+| Caddy (edge status codes and latency) | scrape `caddy:9180` on the `proxy` network |
+| Host CPU, memory and disk | Alloy's built-in node exporter, reading the host's `/proc`, `/sys` and `/` read-only |
+| Containers (memory vs the 512 MB limit, CPU) | a cAdvisor container on the `proxy` network |
+| Public `/readyz` over HTTPS, and TLS expiry | Alloy's built-in blackbox exporter |
+| postgres_exporter (connections, locks, database size, transaction rates) | phase 4, connecting as `mtl_monitor` |
+| Dump and restore-test results | phase 4, pushed by the backup job |
 
 The cluster's own CPU, memory and disk metrics come from DigitalOcean's built-in
 monitoring, with its alert policies turned on (see [routing](#alert-routing)).
 
-Prometheus keeps 30 days of data on the monitoring Droplet's Volume and scrapes
-every 30 s (the business gauges every 60 s).
+**Free-tier limits** (confirm in phase 0): about 10,000 active series and 14 days of
+retention. Alloy keeps only the metrics the rules and dashboards use (an allowlist
+for node and container metrics), which should stay well under 2,000 series. Scrape
+every 60 s. If we outgrow the free tier, the same agent can write to a self-hosted
+Prometheus instead.
 
 ### Alerts (Alertmanager)
 
 | Alert | Condition | Level |
 | --- | --- | --- |
-| Site down | blackbox `/readyz` failing for 2 min | critical |
+| Site down | blackbox `/readyz` failing for 2 min (and UptimeRobot emails on its own) | critical |
+| App metrics missing | no `mtl` metrics in Grafana Cloud for 5 min: the Droplet, Docker or Alloy is down | critical |
 | Database unreachable | postgres_exporter `pg_up == 0` for 1 min | critical |
 | Dump stale | last successful nightly dump older than 26 h | critical |
 | Restore test failed | the weekly restore test failed, or hasn't succeeded in 8 days | critical |
-| Disk full soon | any Droplet volume or the cluster's disk above 90% | critical |
+| Disk full soon | the Droplet's disk or the cluster's disk above 90% | critical |
 | Error rate | 5xx above 2% of requests for 10 min | warning |
 | Slow orders | p95 `POST /orders` above 1 s for 10 min | warning |
 | Connections high | above 80% of the plan's connection limit | warning |
 | Retries climbing | `mtl_db_tx_retries_total` rate above a baseline set in phase 1 | warning |
 | Container memory | `mtl` above 90% of its limit for 10 min | warning |
-| Disk filling | any Droplet volume or the cluster's disk above 80% | warning |
+| Disk filling | the Droplet's disk or the cluster's disk above 80% | warning |
 | TLS expiry | certificate expires in under 14 days | warning |
 | Target down | a Prometheus target down for 5 min | warning |
 | Watchdog | always firing; its heartbeat stopping means monitoring is down | watchdog |
 
 ### Alert routing
 
+Alert rules and Alertmanager run in Grafana Cloud. The rules are the
+Prometheus-format files in `deploy/monitoring/`, tested with `promtool` in CI and
+uploaded with `mimirtool` by a sync script. The Alertmanager configuration is
+rendered from a template at upload time.
+
 - **Critical:** sent right away to the alerts chat channel and by email to the
-  maintainers and the plan owner. Repeats every 4 hours until resolved.
+  maintainers and the plan owner. Repeats every 4 hours until resolved. Email goes
+  through a free SMTP relay tier (for example Brevo or Resend).
 - **Warning:** sent to the chat channel only, grouped (`group_wait` 30 s,
   `group_interval` 5 min). Repeats every 24 hours.
-- **Watchdog:** Alertmanager sends the always-firing watchdog to an external check
-  service (for example healthchecks.io) every few minutes. That service emails the
-  same people if the heartbeat stops, so a dead monitoring Droplet doesn't look like
-  "no problems".
-- **Backup layer:** DigitalOcean's own alert policies (Droplet CPU, memory and disk;
-  cluster CPU, memory and disk) email the account owner and still work when the
-  monitoring Droplet is down.
+- **Watchdog:** the always-firing watchdog goes to healthchecks.io (free) every
+  minute. It emails the same people if the heartbeat stops, so a broken alert
+  pipeline doesn't look like "no problems".
+- **Outside checks:** UptimeRobot (free) checks the public `/readyz` every 5
+  minutes and emails on its own. DigitalOcean's alert policies (Droplet and cluster
+  CPU, memory and disk) and the billing alert email the account owner.
 - No on-call rotation. Whoever sees an alert first acknowledges it in the channel.
-- Webhook URLs, SMTP credentials and the heartbeat URL go only into the monitoring
-  Droplet's environment, never into the repository.
+- Webhook URLs, SMTP credentials, the heartbeat URL and Grafana Cloud tokens are
+  never in the repository: the agent's token is a secret file on the app Droplet,
+  and the sync script reads the rest from the operator's environment.
 
 ### Grafana
 
-- Dashboards and data sources are provisioned from files in `deploy/monitoring/`,
-  so they are reviewed like code: Service overview, Orders and accounts,
-  PostgreSQL, Hosts and containers, Edge, Backups.
-- **Access:** to start, Grafana is reachable only through an SSH tunnel to the
-  monitoring Droplet. If a web address is wanted later, serve it at
-  `grafana.<domain>` through Caddy with Grafana login and an IP allowlist (or
-  Cloudflare Access, if the profiles plan moves DNS to Cloudflare). Anonymous access
-  stays off, and the admin password lives only in the Droplet's environment.
+- Dashboards live as JSON in `deploy/monitoring/` and are uploaded by the sync
+  script, so they are reviewed like code: Service overview, Hosts and containers,
+  Edge, and later PostgreSQL and Backups.
+- **Access:** Grafana Cloud's own login. The free tier allows a few users (3 when
+  last checked): the two maintainers and the plan owner. Nothing is public.
 
 ## 8. Development and CI
 
@@ -325,8 +344,9 @@ every 30 s (the business gauges every 60 s).
   against PostgreSQL.
 - Browser smoke tests keep using a disposable database, now a fresh PostgreSQL
   database per run.
-- A monitoring check in CI validates `prometheus.yml` and alert rules
-  (`promtool check config` / `check rules`) and the Grafana JSON.
+- A monitoring check in CI validates the alert rules (`promtool` rule tests), the
+  rendered Alertmanager configuration (`amtool`), the Alloy configuration and the
+  Grafana JSON.
 
 ## 9. Cutover
 
@@ -357,15 +377,15 @@ Progress is tracked in [#50](https://github.com/zaifnatra/solana/issues/50).
 
 | Phase | Work | Depends on | Done when |
 | --- | --- | --- | --- |
-| 0. Provision (#42) | Monitoring Droplet and Volume, Managed PostgreSQL cluster, VPC, trusted sources, Cloud Firewall, billing alert, alert channel, external heartbeat check. Done by the account owner | none | All resources exist in one VPC; nothing public but the app; billing alert set |
+| 0. Provision (#42) | Managed PostgreSQL cluster in the app's VPC with the app as its only trusted source; billing alert; free accounts for Grafana Cloud, Cloudflare R2, healthchecks.io, UptimeRobot and an SMTP relay; alerts chat channel. Done by the account owner | none | The cluster exists in the VPC; accounts and the alert channel exist; billing alert set |
 | 1a. Service metrics (#43) | Metrics listener and the new service metrics | none (coordinate with #17 on `lib.rs`) | Metrics visible on the private port; nothing new on the public port |
-| 1b. Monitoring stack (#44) | Prometheus, Alertmanager, Grafana, exporters, rules, dashboards and routing in `deploy/monitoring/`; CI validation | phase 0 to deploy (the files can be written earlier) | Alerts fire in a drill (stop the service, fill a test disk, stop the heartbeat); dashboards show a week of baseline |
+| 1b. Monitoring (#44, revised in #55) | Alloy agent on the app Droplet sending to Grafana Cloud; rules, routing and dashboards synced from `deploy/monitoring/`; CI validation | phase 0 to deploy (the files can be written earlier) | Alerts fire in a drill (stop the service, fill a test disk, stop the heartbeat); dashboards show a week of baseline |
 | 2. Split `lib.rs` (#17) | Unchanged | none | Merged |
 | 3. PostgreSQL port (#45) | Driver, pool, `SERIALIZABLE` + retry, schema baseline, `seq` ordering, triggers, audit tool, tests in CI | #17 | All existing tests pass on PostgreSQL; the new concurrency tests pass |
-| 4. Cluster setup and backups (#46) | Roles, TLS, nightly dump, weekly restore test, postgres_exporter, first manual PITR drill | phases 0, 1b | A PITR restore to a chosen minute and a dump restore both pass `mtl-audit check-db` |
+| 4. Cluster setup and backups (#46) | Roles, TLS, nightly dump to R2, weekly restore test on the app Droplet, postgres_exporter, first manual PITR drill | phases 0, 1b | A PITR restore to a chosen minute and a dump restore both pass `mtl-audit check-db` |
 | 5. Import and rehearsal (#47) | `mtl-import-sqlite`; rehearsal on a production backup copy | phases 3, 4 | Rehearsal verifies every invariant; duration recorded |
 | 6. Cutover (#48) | Runbook above | phase 5 | Production on PostgreSQL; SQLite volume retained |
-| 7. Clean up (#49) | Remove SQLite code and scripts; update `DATABASE.md`, `DEPLOYMENT.md`, `CONFIGURATION.md`, `ARCHITECTURE.md`, `DIGITALOCEAN_PLAN.md`, `AGENTS.md` | phase 6 | Docs describe the real system |
+| 7. Clean up (#49) | Turn off Droplet backups once the SQLite volume's retention ends; remove SQLite code and scripts; update `DATABASE.md`, `DEPLOYMENT.md`, `CONFIGURATION.md`, `ARCHITECTURE.md`, `DIGITALOCEAN_PLAN.md`, `AGENTS.md` | phase 6 | Docs describe the real system |
 
 Phases 1a, 1b and 3 can run in parallel. Phase 1b doesn't touch service code.
 
@@ -396,38 +416,43 @@ Phases 1a, 1b and 3 can run in parallel. Phase 1b doesn't touch service code.
 | Concurrency bug that SQLite's single writer used to hide | `SERIALIZABLE` + retry everywhere; concurrency tests for every invariant |
 | Audit hashes or ordering change during import | `seq` from `rowid`; the import recomputes every chain before committing |
 | Network latency to the database slows orders | Same region and VPC; one round trip per statement; watch p95 and compare with phase 1's baseline |
-| Cluster failure or provider-side data loss | Provider PITR, plus independent nightly dumps on the monitoring Droplet; weekly automated and quarterly manual restore drills. No automatic failover (out of scope) |
+| Cluster failure or provider-side data loss | Provider PITR, plus independent nightly dumps in Cloudflare R2; weekly automated and quarterly manual restore drills. No automatic failover (out of scope) |
 | Connection limit of the smallest plan | Fixed connection budget per client; a `Connections high` alert; resize the plan if needed |
-| Credentials leak | Secrets only in Droplet env files; separate roles; nothing in the repo; the provider admin password stays with the operator |
-| Monitoring exposes data | VPC-only scraping; no identifiers in labels; Grafana not public |
-| Cost creep | A ceiling of about $45/month, with a billing alert at $40 |
+| Credentials leak | Secrets only in secret files on the Droplet or the operator's environment; separate roles; a bucket-scoped R2 key; nothing in the repo; the provider admin password stays with the operator |
+| Monitoring exposes data | Metrics go to a third party (Grafana Cloud), so labels never include identifiers; nothing is published on the host; Grafana needs a login |
+| Free-tier limits or terms change | Stay well under the series limit with allowlists; the agent can switch to a self-hosted Prometheus, and R2 dumps can move to Spaces (about $5) |
+| Restore test competes with the service for memory | Runs weekly at night with a memory limit; move it to a CI runner or a temporary Droplet if it ever causes pressure |
+| Cost creep | A ceiling of about $30/month, with a billing alert at $30 |
 
 ## Decisions
 
 All approved by Derick12345678 on 2026-12-12, from the defaults proposed in
-[#39](https://github.com/zaifnatra/solana/issues/39).
+[#39](https://github.com/zaifnatra/solana/issues/39). Decision 3's budget was revised
+the same day, from about $45 to about $30, by replacing the monitoring Droplet with
+free tiers ([#54](https://github.com/zaifnatra/solana/issues/54)).
 
 | # | Decision | Outcome |
 | --- | --- | --- |
 | 1 | Move off SQLite, reversing the documented design | Approved |
 | 2 | Self-managed PostgreSQL or Managed PostgreSQL | **Managed PostgreSQL**, smallest single-node plan, same region and VPC |
-| 3 | Budget, RPO and RTO | **Ceiling about $45/month**, billing alert at $40. **RPO ≤ 5 min, RTO ≤ 4 h**, one announced 30-minute cutover window, weekly automated and quarterly manual restore drills |
-| 4 | Where alerts go | **Critical** to chat and email, repeating every 4 h. **Warnings** to chat, grouped, repeating every 24 h. An external watchdog heartbeat, plus DigitalOcean's own alert policies as a backup layer ([routing](#alert-routing)) |
+| 3 | Budget, RPO and RTO | **Ceiling about $30/month** (expected about $27), billing alert at $30. Free tiers for monitoring, alerting and off-provider dumps. **RPO ≤ 5 min, RTO ≤ 4 h**, one announced 30-minute cutover window, weekly automated and quarterly manual restore drills |
+| 4 | Where alerts go | **Critical** to chat and email, repeating every 4 h. **Warnings** to chat, grouped, repeating every 24 h. An external watchdog heartbeat, an external uptime check, and DigitalOcean's own alert policies as a backup layer ([routing](#alert-routing)) |
 
 ### Expected monthly cost
 
-Approximate, from last-known DigitalOcean list prices. Confirm against current
-pricing in phase 0.
+Approximate, from last-known list prices and free-tier terms. Confirm in phase 0.
 
 | Item | About |
 | --- | --- |
-| App Droplet, 2 GiB, plus Droplet backups (existing) | $15.60 |
+| App Droplet, 2 GiB (existing) | $12 |
 | Managed PostgreSQL, smallest single node | $15 |
-| Monitoring Droplet, 1 GiB | $6 |
-| Volume for Prometheus data and dumps, 20 GiB | $2 |
-| **Total** | **about $39** |
+| Grafana Cloud, Cloudflare R2, healthchecks.io, UptimeRobot, SMTP relay (free tiers) | $0 |
+| **Total** | **about $27** |
 
-If the weekly restore test doesn't fit in 1 GiB of memory alongside Prometheus and
-Grafana, move the monitoring Droplet to 2 GiB (about $6 more), which still fits the
-ceiling. Moving the dumps to a Spaces bucket (about $5) is an optional upgrade
-for a second location.
+Droplet backups (about $3.60) continue until the SQLite volume's 30-day retention
+after cutover ends, so the total is briefly about $31.
+
+The cheapest alternative considered was a free hosted PostgreSQL tier instead of
+Managed PostgreSQL (about $12 total). It was not chosen: free tiers have small storage
+caps, may pause an idle database, and offer short or no point-in-time recovery, which
+misses the 5-minute RPO.
