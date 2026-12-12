@@ -1,0 +1,142 @@
+// Grafana Alloy on the app Droplet: scrape the service, Caddy, the host and the
+// containers, keep only the series the rules and dashboards use, and send them to
+// the Grafana Cloud free tier. Nothing here is secret: the token is a file, and the
+// endpoint and user come from the environment (see deploy/production.env.example).
+
+local.file "grafana_cloud_token" {
+  filename  = "/run/secrets/grafana_cloud_token"
+  is_secret = true
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROM_USER")
+      password = local.file.grafana_cloud_token.content
+    }
+  }
+}
+
+// The service's private metrics listener (MTL_METRICS_BIND), on the internal
+// backend network. Route templates only; no identifiers.
+prometheus.scrape "mtl" {
+  targets         = [{"__address__" = "mtl:9464", "host" = "app"}]
+  job_name        = "mtl"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+// Caddy's private metrics site (deploy/Caddyfile), on the proxy network.
+prometheus.scrape "caddy" {
+  targets         = [{"__address__" = "caddy:9180", "host" = "app"}]
+  job_name        = "caddy"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.caddy.receiver]
+}
+
+prometheus.relabel "caddy" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|caddy_http_request_duration_seconds_(bucket|count|sum)"
+    action        = "keep"
+  }
+}
+
+// cAdvisor, on the internal monitoring network. Only containers started by
+// Compose, and only the series used for memory-vs-limit and CPU.
+prometheus.scrape "cadvisor" {
+  targets         = [{"__address__" = "cadvisor:8080", "host" = "app"}]
+  job_name        = "cadvisor"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.cadvisor.receiver]
+}
+
+prometheus.relabel "cadvisor" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    source_labels = ["__name__", "container_label_com_docker_compose_service"]
+    separator     = ";"
+    regex         = "up;.*|(container_memory_working_set_bytes|container_spec_memory_limit_bytes|container_cpu_usage_seconds_total);.+"
+    action        = "keep"
+  }
+
+  rule {
+    regex  = "__name__|instance|job|host|container_label_com_docker_compose_service"
+    action = "labelkeep"
+  }
+}
+
+// Host metrics from the host's /proc, /sys and / mounted read-only.
+prometheus.exporter.unix "host" {
+  procfs_path    = "/host/proc"
+  sysfs_path     = "/host/sys"
+  rootfs_path    = "/host/root"
+  set_collectors = ["cpu", "meminfo", "filesystem", "loadavg"]
+}
+
+discovery.relabel "host" {
+  targets = prometheus.exporter.unix.host.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "node"
+  }
+
+  rule {
+    target_label = "host"
+    replacement  = "app"
+  }
+}
+
+prometheus.scrape "host" {
+  targets         = discovery.relabel.host.output
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.host.receiver]
+}
+
+prometheus.relabel "host" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|node_cpu_seconds_total|node_memory_(MemAvailable|MemTotal)_bytes|node_filesystem_(avail|size)_bytes|node_load1"
+    action        = "keep"
+  }
+}
+
+// Public HTTPS check of /readyz, including certificate expiry. UptimeRobot checks
+// the site from outside as well; this one feeds the SiteDown and TLS rules.
+prometheus.exporter.blackbox "public" {
+  config_file = "/etc/alloy/blackbox.yml"
+
+  target {
+    name    = "readyz"
+    address = string.format("https://%s/readyz", sys.env("MTL_DOMAIN"))
+    module  = "https_2xx"
+  }
+}
+
+discovery.relabel "blackbox" {
+  targets = prometheus.exporter.blackbox.public.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "blackbox-https"
+  }
+
+  rule {
+    target_label = "host"
+    replacement  = "app"
+  }
+}
+
+prometheus.scrape "blackbox" {
+  targets         = discovery.relabel.blackbox.output
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}

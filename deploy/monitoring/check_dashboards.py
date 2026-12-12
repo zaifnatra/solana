@@ -1,4 +1,4 @@
-"""Check provisioned Grafana dashboards before they reach the monitoring Droplet.
+"""Check the Grafana dashboards before sync_grafana_cloud.py uploads them.
 
 Run from the repository root: python3 deploy/monitoring/check_dashboards.py
 """
@@ -8,7 +8,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
-DATASOURCE_UID = "prometheus"
+DATASOURCE_UID = "${datasource}"
 
 
 def check(path, seen_uids):
@@ -24,6 +24,9 @@ def check(path, seen_uids):
         errors.append(f"{path.name}: uid {uid!r} is also used by {seen_uids[uid]}")
     else:
         seen_uids[uid] = path.name
+    variables = dashboard.get("templating", {}).get("list", [])
+    if not any(v.get("name") == "datasource" and v.get("type") == "datasource" for v in variables):
+        errors.append(f"{path.name}: needs a 'datasource' variable of type datasource")
     panel_ids = set()
     for panel in dashboard.get("panels", []):
         name = f"{path.name} panel {panel.get('title')!r}"
@@ -31,7 +34,7 @@ def check(path, seen_uids):
             errors.append(f"{name}: duplicate panel id {panel.get('id')}")
         panel_ids.add(panel.get("id"))
         if panel.get("datasource", {}).get("uid") != DATASOURCE_UID:
-            errors.append(f"{name}: must use the provisioned datasource uid {DATASOURCE_UID!r}")
+            errors.append(f"{name}: must use the data source variable {DATASOURCE_UID!r}")
         targets = panel.get("targets") or []
         if not targets or not all(t.get("expr", "").strip() for t in targets):
             errors.append(f"{name}: every panel needs at least one non-empty query")

@@ -1,65 +1,54 @@
-# App Droplet monitoring agents. Use together with the production file:
+# App Droplet monitoring agent. Use together with the production file:
 #   docker compose --env-file deploy/production.env \
 #     -f compose.production.yaml -f compose.monitoring-agents.yaml up -d --wait
-# Every port is published only on MTL_PRIVATE_IP (the VPC address); the Cloud
-# Firewall must also allow these ports only from the monitoring Droplet.
-# See deploy/monitoring/README.md. Needs a service image with MTL_METRICS_BIND (#52).
+# Grafana Alloy scrapes over the Docker networks and sends metrics to the Grafana
+# Cloud free tier. No port is published on the host. See deploy/monitoring/README.md.
 services:
   mtl:
     environment:
       MTL_METRICS_BIND: 0.0.0.0:9464
 
-  # Caddy serves its own metrics on :9180 (see deploy/Caddyfile).
-  caddy:
-    ports:
-      - "${MTL_PRIVATE_IP:?Set MTL_PRIVATE_IP to the app Droplet's VPC address}:9180:9180"
-
-  metrics-relay:
-    image: nginx:1.28-alpine
-    entrypoint: [nginx, -g, "daemon off;"]
-    user: "101:101"
-    cap_drop: [ALL]
+  alloy:
+    image: grafana/alloy:v1.9.1
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy
+      - /etc/alloy/config.alloy
+    environment:
+      GRAFANA_CLOUD_PROM_URL: "${GRAFANA_CLOUD_PROM_URL:?Set GRAFANA_CLOUD_PROM_URL}"
+      GRAFANA_CLOUD_PROM_USER: "${GRAFANA_CLOUD_PROM_USER:?Set GRAFANA_CLOUD_PROM_USER}"
+      MTL_DOMAIN: "${MTL_DOMAIN:?Set the public hostname}"
+    secrets: [grafana_cloud_token]
     volumes:
-      - ./deploy/monitoring/agents/metrics-relay.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ./deploy/monitoring/alloy/blackbox.yml:/etc/alloy/blackbox.yml:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave
+      - alloy-data:/var/lib/alloy
     networks:
+      backend:
+      monitoring:
+      # The only network with egress: Grafana Cloud and the public /readyz probe.
       proxy:
         ipv4_address: 172.30.251.12
-      backend:
-    ports:
-      - "${MTL_PRIVATE_IP:?Set MTL_PRIVATE_IP}:9464:9464"
     depends_on:
       mtl:
         condition: service_healthy
     restart: unless-stopped
     read_only: true
     tmpfs:
-      - /tmp:size=4m,noexec,nosuid
-    security_opt: [no-new-privileges:true]
-    mem_limit: 32m
-    cpus: 0.25
-    pids_limit: 16
-
-  node-exporter:
-    image: prom/node-exporter:v1.9.1
-    command:
-      - --path.rootfs=/host
-      - --web.listen-address=${MTL_PRIVATE_IP:?Set MTL_PRIVATE_IP}:9100
-    network_mode: host
-    pid: host
-    volumes:
-      - /:/host:ro,rslave
-    restart: unless-stopped
-    read_only: true
+      - /tmp:size=16m,noexec,nosuid
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    mem_limit: 32m
+    mem_limit: 256m
     cpus: 0.25
+    pids_limit: 64
 
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:v0.52.1
     command: [--docker_only=true, --housekeeping_interval=30s]
-    ports:
-      - "${MTL_PRIVATE_IP:?Set MTL_PRIVATE_IP}:8081:8080"
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
@@ -68,7 +57,20 @@ services:
       - /dev/disk/:/dev/disk:ro
     devices:
       - /dev/kmsg
+    networks: [monitoring]
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
     mem_limit: 128m
     cpus: 0.25
+
+secrets:
+  grafana_cloud_token:
+    file: ${GRAFANA_CLOUD_TOKEN_FILE:-/etc/mtl/grafana_cloud_token}
+
+volumes:
+  alloy-data:
+
+networks:
+  # Alloy and cAdvisor only; no egress.
+  monitoring:
+    internal: true

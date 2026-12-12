@@ -1,3 +1,0 @@
-# The public readiness URL. Replace the hostname with MTL_DOMAIN.
-- targets: [https://trade.example.com/readyz]
-  labels: {host: app}

@@ -19,9 +19,8 @@
     }
 }
 
-# Prometheus metrics for the monitoring Droplet. Not published by
-# compose.production.yaml; compose.monitoring-agents.yaml publishes it on the
-# private VPC address only.
+# Prometheus metrics for the Grafana Alloy agent (compose.monitoring-agents.yaml),
+# which scrapes it over the proxy network. Never published on the host.
 http://:9180 {
     metrics /metrics
 }
