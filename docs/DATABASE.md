@@ -43,9 +43,27 @@ cash, holdings, asset identities and receipts are preserved; v3 only baselines
 historical receipts, and cannot authenticate modifications predating that baseline.
 See [audit limits](BLOCKCHAIN_COVERAGE.md) and [rollback](DEPLOYMENT.md#upgrade-and-rollback).
 
-Add a new numbered SQL file plus an explicit startup version check/application path
-for future schema changes. Test old-version upgrades and newer-version rejection.
-Do not edit a deployed migration or lower `user_version` to bypass incompatibility.
+### Adding a migration
+
+A schema change is a new file, `service/migrations/NNN.sql`, using the next free
+number. Several places name the schema version, and all of them must move together:
+
+1. The file ends with exactly one `PRAGMA user_version = NNN;`.
+2. `AppState::open` (`service/src/lib.rs`) applies it in a new `if version < NNN`
+   step, and its newer-schema guard rejects anything above `NNN`.
+3. `audit::check_database` (`service/src/audit.rs`) and `mtl-audit export`
+   (`service/src/bin/mtl-audit.rs`) accept `NNN`.
+
+`service/tests/migrations.rs` reads the migrations folder and fails if a number is
+skipped or repeated, a file sets the wrong version, any step above is missing, or
+an older database no longer upgrades. It does not replace a feature's own upgrade
+test, which should show that existing data survives the new migration.
+
+Several branches can add a schema change at once. Pick the next free number when
+you open the PR, and recheck it after every rebase. If another migration with that
+number merged first, renumber yours, including its `user_version` and every step
+above. Do not edit a deployed migration or lower `user_version` to bypass
+incompatibility.
 
 ## Invariants and derived data
 
