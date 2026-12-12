@@ -13,6 +13,7 @@ Start with the root [README](../README.md), then choose the task you need.
 | [Deployment](DEPLOYMENT.md) | Images, production topology, backups, upgrades and recovery |
 | [Blockchain coverage](BLOCKCHAIN_COVERAGE.md) | Contract responsibilities and receipt-chain verification |
 | [Devnet](REAL_TRADING.md) | Optional wallet-signed test-fund path and explicit operator setup |
+| [Analytics](ANALYTICS.md) | Kafka/Flink event pipeline, dashboard scope, and delivery gates |
 | [Maintenance review](MAINTENANCE.md) | Verified documentation gaps and remaining technical debt |
 
 [AGENTS.md](../AGENTS.md) is a concise navigation and safety guide for coding agents.
