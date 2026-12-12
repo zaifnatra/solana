@@ -13,13 +13,17 @@ CI runs these on every pull request. Run the ones for your change before you pus
 
 | Change | Command |
 |---|---|
-| `web/` | `cd web && npm run lint && npm run build` |
+| `web/` | In `web/`: `npm run lint`, `npm run build`, `npm run test:client`, `npm run test:devnet` |
 | `service/` | `cd service && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked` |
 | Browser/API integration | Start a disposable paper service, then `cd web && npx playwright install chromium && npm run test:e2e` |
 | Deployment/recovery | `python3 -m unittest discover -s deploy -p "test_*.py"`, then container and restore checks in [DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | `engine/` or `staging/` | `cd engine && cargo test`, then `cd staging && npm run e2e` |
 
 The engine checks need Rust, the Solana CLI (2.3.x), and Anchor 0.32.1. See [Run it](README.md#run-it). If you do not have them, CI runs the checks for you.
+
+`npm run test:recovery:browser` checks denied storage and malformed-receipt recovery
+with mocked API responses. Set `MTL_TEST_URL` to a local running frontend, as for
+`test:e2e`. The existing `test:e2e` suite requires a disposable backend database.
 
 ## Where things go
 

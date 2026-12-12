@@ -339,9 +339,9 @@ export default function DevnetPage() {
             if (scope.current === wallet) setIntent(null);
           }}
           onPending={(item) => {
-            if (scope.current !== item.wallet) return;
+            if (scope.current !== wallet || (item && item.wallet !== wallet)) return;
             setPending(item);
-            setResult('pending');
+            setResult(item ? 'pending' : '');
             setReceipt(null);
           }}
         />
