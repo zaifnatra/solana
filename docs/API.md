@@ -4,10 +4,15 @@ The base URL is `/api/v1`. All settlement is **paper trading**, with fictional t
 and simulated SOL. There are no deposits, withdrawals, wallet signatures, or RPC
 transactions. The frontend and API use the same origin; CORS is disabled.
 Artist profiles, following, releases, and paper portfolios persist in SQLite.
+The route source is `service/src/lib.rs`; social handlers are in `artists.rs`,
+portfolio projection in `portfolio.rs`, and audit export in `audit.rs`.
+See [schema](DATABASE.md) and [configuration](CONFIGURATION.md) for storage and ports.
 
 Money is expressed as integer lamports (1 SOL = 1,000,000,000 lamports). Token amounts
 are whole integers, 1–10,000 per order. A market cannot exceed 100,000 tokens. These
 bounds keep response amounts within JavaScript's safe integer range.
+`next_token_lamports` is the gross integrated cost of one whole token, not the
+continuous marginal price or a fee-inclusive quote. Use `POST /quotes` for totals.
 
 | Method | Endpoint | Authentication | Result |
 | --- | --- | --- | --- |
@@ -138,6 +143,12 @@ content type, and body-limit errors may be plain text; inspect status codes firs
 - `403`: publishing a release for an artist the caller does not own.
 - `503`: account cap reached, or all 64 database work slots are occupied.
 - `500`: storage error; the transaction rolls back unless already committed.
+
+The table describes application handlers. Framework routing errors (such as an
+unsupported method) and static-file fallback behavior can differ. The documented
+unknown-API GET fallback returns 404; clients must not rely on arbitrary paths
+returning one JSON error shape. JSON request structs reject unknown fields where
+`deny_unknown_fields` is applied; use the endpoint's actual contract.
 
 The account cap defaults to 10,000 and can be lowered with `MTL_MAX_ACCOUNTS`.
 A process-wide limit allows at most 30 signup attempts per minute. It uses a

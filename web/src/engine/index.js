@@ -1,4 +1,7 @@
-// The only boundary between the UI and the Rust paper-trading service.
+/**
+ * Paper HTTP API and browser persistence boundary; this module never calls Anchor.
+ * Keep it separate from ../devnet: a paper bearer token cannot authorize a wallet.
+ */
 const TOKEN_KEY = 'mtl.paper.token.v1';
 export const readToken = () => {
   try {
@@ -43,6 +46,7 @@ export function readPending(token) {
 }
 export function savePending(token, order) {
   // Each tab keeps its own unresolved intent; another tab cannot overwrite it.
+  // sessionStorage survives tab reloads, but closing the tab loses this recovery record.
   if (order) sessionStorage.setItem(pendingKey(token), JSON.stringify(order));
   else sessionStorage.removeItem(pendingKey(token));
 }

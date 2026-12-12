@@ -1,2 +1,6 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Keep text consistent with Linux containers, CI and Prettier on every platform.
+# Auto detection preserves binary media without newline conversion.
+* text=auto eol=lf
+
+# Shell entrypoints must execute in Linux containers and WSL after Windows checkout.
+*.sh text eol=lf
