@@ -7,7 +7,7 @@ Every MTL Minted account gets a page at `/u/username`: a small digital gallery t
 It builds on `main` at `d5a38c2`, which has the same code as PR #7 (`806315a`): the React app, the Rust/Axum service with SQLite on one DigitalOcean Droplet, paper trading, and the optional devnet trade page. It was revised on 2026-12-11 after a design review, then checked against the repository guides in PR #8. [Section 16](#16-review-log-2026-12-11) records the outcome of each review point, and [section 13](#13-conflicts-to-resolve) lists the documented behavior this plan changes.
 
 Labels used below:
-- **Decided**: chosen by the project owner on 2026-11-24/25 or 2026-12-11.
+- **Decided**: chosen by the project owner on 2026-11-24/25, 2026-12-11, or 2026-12-12.
 - **Open**: listed in [Open questions](#14-open-questions) with a default.
 
 ## 1. Vision
@@ -36,6 +36,7 @@ Four rules follow from that:
 | Fonts | Curated, self-hosted list | Decided |
 | Extra blocks | Bio, links | Decided |
 | Friends | A private list that only its owner sees. No counts and no public list | Decided |
+| Following and releases | Following artists stays as on main, with public follower counts. Releases also stay as on main: on the artist page and in followers' feeds, not on profiles | Decided 2026-12-12 |
 | Visibility | Public at `/u/username`, with a private switch. Nothing is public before the first Publish | Decided |
 | Backend | Main's Rust service and SQLite hold accounts, drafts, and checks. Cloudflare R2 holds published profiles and media. A Cloudflare Worker serves `/u/*` | Decided 2026-12-11 |
 | Front end | React stays for the app and the editor. TypeScript for new code. Profile pages are plain HTML and CSS from one shared renderer | Decided 2026-12-11 (replaces Preact) |
@@ -385,7 +386,7 @@ Usernames are 3–20 characters from `a–z`, `0–9`, and `_`, and are unique w
 
 ### Friends
 
-A private list of people, shown on main's existing `/friends` page ("Your circle"), which already lists the artists you follow and their releases. Adding someone is one-way, sends no notification, and shows nothing on either profile. Friends have no counts. The API returns friends rows only to their owner, and tests check it. Following artists stays as on main, including its public follower counts ([section 13](#13-conflicts-to-resolve)).
+A private list of people, shown on main's existing `/friends` page ("Your circle"), which already lists the artists you follow and their releases. Adding someone is one-way, sends no notification, and shows nothing on either profile. Friends have no counts. The API returns friends rows only to their owner, and tests check it. Following artists stays as on main, including its public follower counts.
 
 ### Tables
 
@@ -528,16 +529,16 @@ Rust does not load `.env` files, and production Compose forwards only the variab
 
 ## 13. Conflicts to resolve
 
-`HANDOFF-web.md` is on the `handoff/web-platform` branch, not on `main`.
+`HANDOFF-web.md` is on the `handoff/web-platform` branch, not on `main`, and is marked old.
 
 | Topic | Sources disagree | This plan follows |
 |---|---|---|
-| Sign-in | Project description: Google. `HANDOFF-web.md`: wallets only, no email. Main: anonymous paper tokens | Google and own wallet, with sessions in the Rust service. Paper accounts carry over. Update the handoff |
-| Hosting | `HANDOFF-web.md`: static GitHub Pages. Main: the Droplet | The Droplet for the app and API, and Cloudflare for public profiles and media. Update the handoff |
+| Sign-in | Project description: Google. `HANDOFF-web.md`: wallets only, no email. Main: anonymous paper tokens | Google and own wallet, with sessions in the Rust service. Paper accounts carry over |
+| Hosting | `HANDOFF-web.md`: static GitHub Pages. Main: the Droplet | The Droplet for the app and API, and Cloudflare for public profiles and media |
 | Database | `HANDOFF-web.md`: Supabase. Main: SQLite | SQLite |
 | Balances in the database | `HANDOFF-web.md`: never store balances | Paper balances already live in SQLite. On-chain balances are never stored, only copied into snapshots |
 | Design rules | `mtl-design` skill: no new colors, radii, or fonts; dark only | The skill keeps ruling the app; profile pages are exempt. Update the skill |
-| Following | Main: following an artist is public. Artist cards and pages show follower counts, and Discover sorts by "Most followed". The friends decision: no counts and no public list | Friends are people and stay private. Artist follows stay as on main. Whether artist follower counts stay public is a product decision |
+| Following | Main: following an artist is public. Artist cards and pages show follower counts, and Discover sorts by "Most followed". The friends decision: no counts and no public list | Friends are people and stay private. Artist follows stay as on main, and follower counts stay public (decided 2026-12-12) |
 | Selling tokens | Project description and engine: can be cashed out. Older notes: never convert back to money | Engine and project description |
 | Trade fee | Slides: 0.25%. Engine and paper service: 5% | Show the fee the trade dialog computes. Business decision still needed |
 | NFT minting | Project description: core feature. Engine: no NFT instruction | Show existing NFTs now; Drops later |
@@ -570,7 +571,6 @@ The guides in PR #8 describe the code as it is today. These statements stop bein
 | 6 | Can visitors copy the style of a profile they like? | Not in version 1 |
 | 7 | How often can a username change? | Once every 30 days; the old name redirects for 30 days |
 | 8 | Do profiles work in French and English from the start? | App text in both; owners write in any language |
-| 9 | Should artist profiles show the release updates that main already stores? | Not in version 1. The Trade block links to the artist page, which lists them |
 
 ## 15. Build order
 
