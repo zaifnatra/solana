@@ -43,6 +43,27 @@ followed by `cargo run --locked --bin mtl-service`. These credentials and plaint
 exception are only for the loopback development server. The ordinary dev Compose
 API still uses its separate SQLite volume.
 
+Startup and `mtl-audit check-db` verify PostgreSQL receipts and audit entries in a
+single repeatable-read, read-only snapshot. Trades committed during verification
+cannot make the counts disagree. Mutations retry the complete transaction on
+serialization failures or deadlocks, including failures while reading the response
+after an update. Three unsuccessful attempts return `503 Service busy`.
+
+The PostgreSQL `/metrics` endpoint also exposes:
+
+| Metric | Meaning |
+| --- | --- |
+| `mtl_db_pool_connections{state="idle\|in_use"}` | Current pooled connections, sampled without checking out a connection |
+| `mtl_db_pool_wait_seconds` | Checkout latency histogram, including failed checkouts |
+| `mtl_db_tx_retries_total{reason="serialization\|deadlock"}` | Actual transaction retries; three failed attempts count as two retries |
+| `mtl_db_aggregate_scrape_success` | `1` when the database aggregate queries succeed, otherwise `0` |
+
+If the aggregate queries fail or pool checkout times out, the scrape still returns
+process and pool metrics. Unavailable account, market, trade and reserve aggregates
+are omitted rather than reported as zero. `/readyz` continues to report database
+availability separately. Database metric labels never contain tokens, account IDs,
+connection strings or user-supplied symbols.
+
 ## Vite development and browser build
 
 Source: `web/vite.config.js`, `web/src/main.jsx`, `web/src/devnet/config.js`.
@@ -91,6 +112,10 @@ service `api`. Production operational steps are in [deployment](DEPLOYMENT.md).
 
 | Variable | Consumer / default |
 | --- | --- |
+| `MTL_TEST_DATABASE_URL` | PostgreSQL integration tests; unset skips database cases. Use only a disposable local server with permission to create and drop test databases |
+| `MTL_TEST_TLS_DATABASE_URL` | Optional TLS integration test connection using a hostname covered by the server certificate |
+| `MTL_TEST_TLS_CA_FILE` | CA PEM for the optional TLS test |
+| `MTL_TEST_TLS_WRONG_HOST_URL` | Same TLS test server reached through a hostname not covered by its certificate; must be rejected |
 | `MTL_TEST_URL` | Paper browser smoke: `http://127.0.0.1:8080`; mocked devnet browser smoke: `http://127.0.0.1:18081` |
 | `MTL_BROWSER_EXECUTABLE` | Optional Chromium-compatible executable path for browser scripts; otherwise Playwright's installed browser |
 | `MTL_QA_OUTPUT` | Mocked devnet screenshots; `test-results/devnet` relative to `web/` |

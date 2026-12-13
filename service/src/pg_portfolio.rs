@@ -5,22 +5,24 @@ use crate::{
     pg_trading::{amount, api_error},
     portfolio::{Position, signed},
 };
-use postgres::GenericClient;
+use postgres::{GenericClient, fallible_iterator::FallibleIterator};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub(crate) fn account(db: &mut impl GenericClient, id: &str, cash: u64) -> crate::Result<Value> {
     let mut positions: BTreeMap<String, Position> = BTreeMap::new();
     let mut expected_cash = i128::from(INITIAL_CASH);
-    let trades = db.query(
+    // Stream the full ledger: accounting must not truncate to the receipt page
+    // or allocate one Row for every historical trade.
+    let mut trades = db.query_raw(
         "SELECT symbol,side,quantity,total_lamports FROM trades WHERE account_id=$1 ORDER BY seq",
-        &[&id],
+        [&id],
     ).map_err(|error| api_error(error.into()))?;
-    for row in &trades {
+    while let Some(row) = trades.next().map_err(|error| api_error(error.into()))? {
         let symbol: String = row.try_get(0).map_err(|error| api_error(error.into()))?;
         let side: String = row.try_get(1).map_err(|error| api_error(error.into()))?;
-        let quantity = amount(row, 2).map_err(api_error)?;
-        let total = amount(row, 3).map_err(api_error)?;
+        let quantity = amount(&row, 2).map_err(api_error)?;
+        let total = amount(&row, 3).map_err(api_error)?;
         positions
             .entry(symbol)
             .or_default()
@@ -31,6 +33,7 @@ pub(crate) fn account(db: &mut impl GenericClient, id: &str, cash: u64) -> crate
             i128::from(total)
         };
     }
+    drop(trades);
     let cash_complete = expected_cash == i128::from(cash);
     let holdings_rows = db.query(
         "SELECT h.symbol,h.quantity,m.supply FROM holdings h JOIN markets m USING(symbol) WHERE account_id=$1 AND quantity>0 ORDER BY h.symbol",

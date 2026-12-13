@@ -40,19 +40,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|error| format!("PostgreSQL connection failed: {error}"))?;
             pg::verify_schema(&pool)
                 .map_err(|error| format!("PostgreSQL schema check failed: {error}"))?;
-            let mut connection = pool
-                .get()
-                .map_err(|error| format!("PostgreSQL audit connection failed: {error}"))?;
-            let mut tx = connection
-                .build_transaction()
-                .read_only(true)
-                .start()
-                .map_err(|error| format!("PostgreSQL audit transaction failed: {error}"))?;
-            pg_audit::check_database(&mut tx)
+            pg_audit::verify(&pool)
                 .map_err(|error| format!("PostgreSQL audit check failed: {error}"))?;
-            tx.commit()
-                .map_err(|error| format!("PostgreSQL audit commit failed: {error}"))?;
-            drop(connection);
             pg_trading::PgAppState::new(pool, max_accounts)
                 .map_err(|error| format!("PostgreSQL state failed: {error:?}"))
         })

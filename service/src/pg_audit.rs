@@ -4,7 +4,21 @@ use crate::{
     Trade,
     audit::{self, AuditResult, Checkpoint, Entry, Page},
 };
-use postgres::{GenericClient, Row};
+use postgres::{GenericClient, IsolationLevel, Row};
+
+/// Verify a live database from one stable snapshot. Startup and offline checks
+/// must see receipts and their audit entries at the same committed point.
+pub fn verify(pool: &crate::pg::PgPool) -> AuditResult<()> {
+    let mut db = pool.get()?;
+    let mut tx = db
+        .build_transaction()
+        .isolation_level(IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()?;
+    check_database(&mut tx)?;
+    tx.commit()?;
+    Ok(())
+}
 
 fn amount(row: &Row, index: usize) -> AuditResult<u64> {
     let value: i64 = row.try_get(index)?;
@@ -115,7 +129,8 @@ pub fn page(
     })
 }
 
-/// Verify all receipts and chains inside a repeatable-read, read-only snapshot.
+/// Verify all receipts and chains. The caller must retain a stable snapshot;
+/// use [`verify`] when checking a live database through its connection pool.
 pub fn check_database(db: &mut impl GenericClient) -> AuditResult<()> {
     let version: i32 = db
         .query_one(

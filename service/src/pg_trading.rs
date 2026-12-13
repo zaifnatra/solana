@@ -1,5 +1,5 @@
-//! PostgreSQL paper settlement. HTTP routes move here after the storage paths
-//! have parity tests; this code is exercised against disposable databases.
+//! PostgreSQL paper settlement and HTTP routes, selected by MTL_DATABASE_URL.
+//! The SQLite backend remains available during the cutover transition.
 
 use crate::{
     ApiError, INITIAL_CASH, OrderRequest, Quote, QuoteRequest, Side, Trade, audit, internal,
@@ -323,12 +323,13 @@ impl PgAppState {
         if !(1..=10_000).contains(&max_accounts) {
             return Err(invalid("Account cap must be between 1 and 10000"));
         }
+        let metrics = pool.metrics();
         Ok(Self {
             pool: Arc::new(PoolHolder(Some(pool))),
             capacity: Arc::new(Semaphore::new(64)),
             max_accounts,
             signup_window: Arc::new(Mutex::new((Instant::now(), 0))),
-            metrics: Metrics::default(),
+            metrics,
         })
     }
 
@@ -358,8 +359,7 @@ impl PgAppState {
     }
 }
 
-/// Transitional PostgreSQL router for core paper trading. The production
-/// router switches only after social, portfolio and audit routes are ported.
+/// PostgreSQL routes for trading, social state, portfolio valuation and audit.
 pub fn router(state: PgAppState) -> Router {
     let tracked = state.metrics.clone();
     Router::new()
@@ -397,14 +397,27 @@ pub fn metrics_router(state: PgAppState) -> Router {
 }
 
 async fn metrics(State(state): State<PgAppState>) -> crate::Result<impl IntoResponse> {
-    let mut snapshot = state.run(|pool| {
+    let aggregates = state.run(|pool| {
         let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
         let accounts: i64 = db.query_one("SELECT COUNT(*) FROM accounts", &[]).map_err(|error| api_error(error.into()))?.get(0);
         let markets: i64 = db.query_one("SELECT COUNT(*) FROM markets", &[]).map_err(|error| api_error(error.into()))?.get(0);
         let trades: i64 = db.query_one("SELECT COUNT(*) FROM trades", &[]).map_err(|error| api_error(error.into()))?.get(0);
         let reserves: i64 = db.query_one("SELECT COALESCE(SUM(reserve),0)::bigint FROM markets", &[]).map_err(|error| api_error(error.into()))?.get(0);
         Ok(format!("# HELP mtl_accounts Number of paper accounts.\n# TYPE mtl_accounts gauge\nmtl_accounts {accounts}\n# HELP mtl_markets Number of paper markets.\n# TYPE mtl_markets gauge\nmtl_markets {markets}\n# HELP mtl_trades_total Committed paper trades.\n# TYPE mtl_trades_total counter\nmtl_trades_total {trades}\n# HELP mtl_reserve_lamports Aggregate paper reserve lamports.\n# TYPE mtl_reserve_lamports gauge\nmtl_reserve_lamports {reserves}\n"))
-    }).await?;
+    }).await;
+    // Keep pool pressure and retry observations scrapeable when PostgreSQL is
+    // unavailable. Missing aggregates are not zero balances or zero trades.
+    let (mut snapshot, available) = match aggregates {
+        Ok(snapshot) => (snapshot, 1),
+        Err(_) => (String::new(), 0),
+    };
+    snapshot.push_str(&format!("# HELP mtl_db_aggregate_scrape_success Whether PostgreSQL aggregates were available for this scrape.\n# TYPE mtl_db_aggregate_scrape_success gauge\nmtl_db_aggregate_scrape_success {available}\n"));
+    state
+        .pool
+        .0
+        .as_ref()
+        .expect("pool lives with app state")
+        .render_pool_metrics(&mut snapshot);
     state.metrics.render(&mut snapshot);
     Ok((
         [(

@@ -22,13 +22,7 @@ fn run(args: &[String]) -> AuditResult<()> {
     match args {
         [command] if command == "check-db" => {
             let pool = postgres_pool()?;
-            let mut db = pool.get()?;
-            let mut tx = db.build_transaction()
-                .isolation_level(IsolationLevel::RepeatableRead)
-                .read_only(true)
-                .start()?;
-            pg_audit::check_database(&mut tx)?;
-            tx.commit()?;
+            pg_audit::verify(&pool)?;
             println!("Audit journal verified (internal consistency; no external checkpoint).");
         }
         [command, account] if command == "export" => {

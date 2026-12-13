@@ -1,6 +1,8 @@
-//! PostgreSQL connection and schema setup. The HTTP handlers are moved to this
-//! pool in phase 3; the SQLite path remains active until that move is complete.
+//! PostgreSQL connection pooling, schema setup and serializable write retries.
+//! The service selects this backend when MTL_DATABASE_URL is configured; SQLite
+//! remains available during the migration and cutover transition.
 
+use crate::metrics::{DatabaseRetry, Metrics};
 use native_tls::{Certificate, TlsConnector};
 use postgres::{Config, IsolationLevel, Transaction, config::SslMode, error::SqlState};
 use postgres_native_tls::MakeTlsConnector;
@@ -12,10 +14,46 @@ use std::{
     path::Path,
     str::FromStr,
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-pub type PgPool = Pool<PostgresConnectionManager<MakeTlsConnector>>;
+/// Every clone shares both the bounded connections and their observations.
+#[derive(Clone)]
+pub struct PgPool {
+    connections: Pool<PostgresConnectionManager<MakeTlsConnector>>,
+    metrics: Metrics,
+}
+
+impl PgPool {
+    pub fn get(&self) -> Result<PgConnection, r2d2::Error> {
+        let started = Instant::now();
+        let result = self.connections.get();
+        self.metrics
+            .record_db_pool_wait(started.elapsed().as_secs_f64());
+        result
+    }
+
+    pub fn metrics(&self) -> Metrics {
+        self.metrics.clone()
+    }
+
+    pub fn state(&self) -> r2d2::State {
+        self.connections.state()
+    }
+
+    /// Pool gauges do not acquire a connection, so they work during saturation.
+    pub fn render_pool_metrics(&self, out: &mut String) {
+        use std::fmt::Write;
+        let state = self.state();
+        let _ = writeln!(
+            out,
+            "# HELP mtl_db_pool_connections PostgreSQL pool connections by state.\n# TYPE mtl_db_pool_connections gauge\nmtl_db_pool_connections{{state=\"idle\"}} {}\nmtl_db_pool_connections{{state=\"in_use\"}} {}",
+            state.idle_connections,
+            state.connections.saturating_sub(state.idle_connections)
+        );
+    }
+}
+
 pub type PgConnection = PooledConnection<PostgresConnectionManager<MakeTlsConnector>>;
 type PgResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -50,11 +88,17 @@ pub fn connect(
         tls.add_root_certificate(Certificate::from_pem(&fs::read(ca_file)?)?);
     }
     let manager = PostgresConnectionManager::new(config, MakeTlsConnector::new(tls.build()?));
-    Ok(Pool::builder()
+    let connections = Pool::builder()
         .max_size(pool_size)
         .min_idle(Some(1))
         .connection_timeout(Duration::from_secs(1))
-        .build(manager)?)
+        .build(manager)?;
+    let metrics = Metrics::default();
+    metrics.enable_database();
+    Ok(PgPool {
+        connections,
+        metrics,
+    })
 }
 
 /// Apply the schema 5 baseline only to an empty database. Future PostgreSQL
@@ -111,17 +155,20 @@ impl<E> From<postgres::Error> for WriteError<E> {
     }
 }
 
-fn retryable(error: &postgres::Error) -> bool {
-    matches!(
-        error.code(),
-        Some(code) if *code == SqlState::T_R_SERIALIZATION_FAILURE
-            || *code == SqlState::T_R_DEADLOCK_DETECTED
-    )
+fn retry_reason(error: &postgres::Error) -> Option<DatabaseRetry> {
+    match error.code() {
+        Some(code) if *code == SqlState::T_R_SERIALIZATION_FAILURE => {
+            Some(DatabaseRetry::Serialization)
+        }
+        Some(code) if *code == SqlState::T_R_DEADLOCK_DETECTED => Some(DatabaseRetry::Deadlock),
+        _ => None,
+    }
 }
 
 /// Rerun the complete write transaction on serialization failure or deadlock.
 /// The closure must have no effects outside PostgreSQL before commit. The return
-/// value includes the retry count so the HTTP layer can record it in metrics.
+/// value includes the retry count; observations are recorded in the shared pool
+/// even when retries are exhausted or the final attempt returns a domain error.
 pub fn serializable<T, E>(
     pool: &PgPool,
     mut work: impl FnMut(&mut Transaction<'_>) -> Result<T, WriteError<E>>,
@@ -143,10 +190,14 @@ pub fn serializable<T, E>(
         drop(connection);
         match outcome {
             Ok(value) => return Ok((value, retry)),
-            Err(WriteError::Database(error)) if retryable(&error) => {
+            Err(WriteError::Database(error)) => {
+                let Some(reason) = retry_reason(&error) else {
+                    return Err(WriteError::Database(error));
+                };
                 if retry == 2 {
                     return Err(WriteError::Busy);
                 }
+                pool.metrics.record_db_retry(reason);
                 let nanos = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |time| time.subsec_nanos());

@@ -71,11 +71,47 @@ impl Admission {
     }
 }
 
+/// PostgreSQL failures for which the complete transaction can safely be retried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DatabaseRetry {
+    Serialization,
+    Deadlock,
+}
+
+impl DatabaseRetry {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Serialization => "serialization",
+            Self::Deadlock => "deadlock",
+        }
+    }
+}
+
 #[derive(Default)]
 struct Histogram {
     buckets: [u64; BUCKETS.len()],
     count: u64,
     sum_micros: u64,
+}
+
+impl Histogram {
+    fn record(&mut self, seconds: f64) {
+        for (bucket, bound) in self.buckets.iter_mut().zip(BUCKETS) {
+            if seconds <= bound {
+                *bucket += 1;
+            }
+        }
+        self.count += 1;
+        self.sum_micros = self
+            .sum_micros
+            .saturating_add((seconds * 1_000_000.0) as u64);
+    }
+}
+
+#[derive(Default)]
+struct Database {
+    pool_wait: Histogram,
+    retries: BTreeMap<DatabaseRetry, u64>,
 }
 
 #[derive(Default)]
@@ -84,6 +120,7 @@ struct Inner {
     durations: BTreeMap<String, Histogram>,
     orders: BTreeMap<(&'static str, OrderOutcome), u64>,
     admission: BTreeMap<Admission, u64>,
+    database: Option<Database>,
 }
 
 #[derive(Clone, Default)]
@@ -105,15 +142,7 @@ impl Metrics {
                 .entry((route.to_owned(), method, status))
                 .or_default() += 1;
             let histogram = inner.durations.entry(route.to_owned()).or_default();
-            for (bucket, bound) in histogram.buckets.iter_mut().zip(BUCKETS) {
-                if seconds <= bound {
-                    *bucket += 1;
-                }
-            }
-            histogram.count += 1;
-            histogram.sum_micros = histogram
-                .sum_micros
-                .saturating_add((seconds * 1_000_000.0) as u64);
+            histogram.record(seconds);
         });
     }
 
@@ -123,6 +152,33 @@ impl Metrics {
 
     pub fn record_admission(&self, reason: Admission) {
         self.with(|inner| *inner.admission.entry(reason).or_default() += 1);
+    }
+
+    pub(crate) fn enable_database(&self) {
+        self.with(|inner| {
+            inner.database.get_or_insert_with(Database::default);
+        });
+    }
+
+    pub(crate) fn record_db_pool_wait(&self, seconds: f64) {
+        self.with(|inner| {
+            inner
+                .database
+                .get_or_insert_with(Database::default)
+                .pool_wait
+                .record(seconds)
+        });
+    }
+
+    pub(crate) fn record_db_retry(&self, reason: DatabaseRetry) {
+        self.with(|inner| {
+            *inner
+                .database
+                .get_or_insert_with(Database::default)
+                .retries
+                .entry(reason)
+                .or_default() += 1
+        });
     }
 
     /// Append the in-process metrics to a Prometheus text exposition.
@@ -178,6 +234,30 @@ impl Metrics {
                 "mtl_admission_rejected_total{{reason=\"{}\"}} {n}",
                 reason.label()
             );
+        }
+
+        if let Some(database) = &inner.database {
+            out.push_str("# HELP mtl_db_pool_wait_seconds Time waiting for PostgreSQL checkout, including failed checkouts.\n# TYPE mtl_db_pool_wait_seconds histogram\n");
+            let h = &database.pool_wait;
+            for (bound, n) in BUCKETS.iter().zip(h.buckets) {
+                let _ = writeln!(out, "mtl_db_pool_wait_seconds_bucket{{le=\"{bound}\"}} {n}");
+            }
+            let _ = writeln!(
+                out,
+                "mtl_db_pool_wait_seconds_bucket{{le=\"+Inf\"}} {}\nmtl_db_pool_wait_seconds_sum {}\nmtl_db_pool_wait_seconds_count {}",
+                h.count,
+                h.sum_micros as f64 / 1_000_000.0,
+                h.count
+            );
+            out.push_str("# HELP mtl_db_tx_retries_total PostgreSQL transaction retries by failure reason, excluding the terminal failed attempt.\n# TYPE mtl_db_tx_retries_total counter\n");
+            for reason in [DatabaseRetry::Serialization, DatabaseRetry::Deadlock] {
+                let _ = writeln!(
+                    out,
+                    "mtl_db_tx_retries_total{{reason=\"{}\"}} {}",
+                    reason.label(),
+                    database.retries.get(&reason).copied().unwrap_or(0)
+                );
+            }
         }
     }
 }
@@ -249,5 +329,30 @@ mod tests {
     #[test]
     fn label_values_are_escaped() {
         assert_eq!(escape("a\"b\\c\nd"), "a\\\"b\\\\c\\nd");
+    }
+
+    #[test]
+    fn database_metrics_are_opt_in_and_use_cumulative_wait_buckets() {
+        let metrics = Metrics::default();
+        let mut out = String::new();
+        metrics.render(&mut out);
+        assert!(
+            !out.contains("mtl_db_"),
+            "SQLite must not publish fictitious pool metrics"
+        );
+        metrics.enable_database();
+        metrics.record_db_pool_wait(0.003);
+        metrics.record_db_pool_wait(0.3);
+        metrics.record_db_pool_wait(1.01);
+        metrics.record_db_retry(DatabaseRetry::Serialization);
+        out.clear();
+        metrics.render(&mut out);
+        assert!(out.contains("mtl_db_pool_wait_seconds_bucket{le=\"0.005\"} 1\n"));
+        assert!(out.contains("mtl_db_pool_wait_seconds_bucket{le=\"0.5\"} 2\n"));
+        assert!(out.contains("mtl_db_pool_wait_seconds_bucket{le=\"+Inf\"} 3\n"));
+        assert!(out.contains("mtl_db_pool_wait_seconds_sum 1.313\n"));
+        assert!(out.contains("mtl_db_pool_wait_seconds_count 3\n"));
+        assert!(out.contains("mtl_db_tx_retries_total{reason=\"serialization\"} 1\n"));
+        assert!(out.contains("mtl_db_tx_retries_total{reason=\"deadlock\"} 0\n"));
     }
 }
