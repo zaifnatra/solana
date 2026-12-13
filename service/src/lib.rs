@@ -36,6 +36,9 @@ pub mod audit;
 pub mod metrics;
 mod outbox;
 pub mod pg;
+pub mod pg_audit;
+mod pg_portfolio;
+mod pg_social;
 pub mod pg_trading;
 mod portfolio;
 

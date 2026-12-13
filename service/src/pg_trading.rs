@@ -10,11 +10,13 @@ use crate::{
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header},
     middleware,
+    response::IntoResponse,
     routing::{get, post},
 };
-use postgres::{GenericClient, Row};
+use postgres::{GenericClient, IsolationLevel, Row};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Digest;
 use std::{
@@ -31,7 +33,7 @@ fn domain(error: ApiError) -> pg::WriteError<ApiError> {
     pg::WriteError::Domain(error)
 }
 
-fn api_error(error: pg::WriteError<ApiError>) -> ApiError {
+pub(crate) fn api_error(error: pg::WriteError<ApiError>) -> ApiError {
     match error {
         pg::WriteError::Database(error) => {
             tracing::error!(%error, "PostgreSQL operation failed");
@@ -52,12 +54,12 @@ fn stored(value: u64) -> PgResult<i64> {
     i64::try_from(value).map_err(|_| domain(internal()))
 }
 
-fn amount(row: &Row, index: usize) -> PgResult<u64> {
+pub(crate) fn amount(row: &Row, index: usize) -> PgResult<u64> {
     let stored: i64 = row.try_get(index)?;
     u64::try_from(stored).map_err(|_| domain(internal()))
 }
 
-fn authenticate(db: &mut impl GenericClient, hash: &str) -> PgResult<(String, u64)> {
+pub(crate) fn authenticate(db: &mut impl GenericClient, hash: &str) -> PgResult<(String, u64)> {
     let row = db
         .query_opt("SELECT id,cash FROM accounts WHERE token_hash=$1", &[&hash])?
         .ok_or_else(|| {
@@ -281,11 +283,23 @@ pub fn execute_order(
 
 #[derive(Clone)]
 pub struct PgAppState {
-    pool: pg::PgPool,
+    pool: Arc<PoolHolder>,
     capacity: Arc<Semaphore>,
     max_accounts: u64,
     signup_window: Arc<Mutex<(Instant, u32)>>,
     metrics: Metrics,
+}
+
+// The synchronous postgres client starts a Tokio runtime when a connection is
+// dropped. Keep the final pool drop off an async executor thread at shutdown.
+struct PoolHolder(Option<pg::PgPool>);
+
+impl Drop for PoolHolder {
+    fn drop(&mut self) {
+        if let Some(pool) = self.0.take() {
+            std::thread::spawn(move || drop(pool));
+        }
+    }
 }
 
 impl PgAppState {
@@ -294,7 +308,7 @@ impl PgAppState {
             return Err(invalid("Account cap must be between 1 and 10000"));
         }
         Ok(Self {
-            pool,
+            pool: Arc::new(PoolHolder(Some(pool))),
             capacity: Arc::new(Semaphore::new(64)),
             max_accounts,
             signup_window: Arc::new(Mutex::new((Instant::now(), 0))),
@@ -302,7 +316,7 @@ impl PgAppState {
         })
     }
 
-    async fn run<T: Send + 'static>(
+    pub(crate) async fn run<T: Send + 'static>(
         &self,
         operation: impl FnOnce(pg::PgPool) -> crate::Result<T> + Send + 'static,
     ) -> crate::Result<T> {
@@ -313,7 +327,12 @@ impl PgAppState {
                 "Service busy; retry shortly",
             )
         })?;
-        let pool = self.pool.clone();
+        let pool = self
+            .pool
+            .0
+            .as_ref()
+            .expect("pool lives with app state")
+            .clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             operation(pool)
@@ -333,10 +352,18 @@ pub fn router(state: PgAppState) -> Router {
             get(|| async { Json(json!({"status":"ok","mode":"paper"})) }),
         )
         .route("/readyz", get(ready))
+        .route("/metrics", get(metrics))
         .route("/api/v1/sessions", post(session))
+        .route("/api/v1/account", get(account_route))
+        .route("/api/v1/audit", get(audit_route))
         .route("/api/v1/markets", get(markets))
         .route("/api/v1/quotes", post(quote_route))
         .route("/api/v1/orders", post(order_route).get(orders))
+        .merge(crate::pg_social::routes())
+        .route(
+            "/api/{*path}",
+            get(|| async { ApiError(StatusCode::NOT_FOUND, "Unknown API endpoint") }),
+        )
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(crate::response_headers))
         .layer(TraceLayer::new_for_http())
@@ -345,6 +372,31 @@ pub fn router(state: PgAppState) -> Router {
             crate::metrics::track,
         ))
         .with_state(state)
+}
+
+pub fn metrics_router(state: PgAppState) -> Router {
+    Router::new()
+        .route("/metrics", get(metrics))
+        .with_state(state)
+}
+
+async fn metrics(State(state): State<PgAppState>) -> crate::Result<impl IntoResponse> {
+    let mut snapshot = state.run(|pool| {
+        let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
+        let accounts: i64 = db.query_one("SELECT COUNT(*) FROM accounts", &[]).map_err(|error| api_error(error.into()))?.get(0);
+        let markets: i64 = db.query_one("SELECT COUNT(*) FROM markets", &[]).map_err(|error| api_error(error.into()))?.get(0);
+        let trades: i64 = db.query_one("SELECT COUNT(*) FROM trades", &[]).map_err(|error| api_error(error.into()))?.get(0);
+        let reserves: i64 = db.query_one("SELECT COALESCE(SUM(reserve),0)::bigint FROM markets", &[]).map_err(|error| api_error(error.into()))?.get(0);
+        Ok(format!("# HELP mtl_accounts Number of paper accounts.\n# TYPE mtl_accounts gauge\nmtl_accounts {accounts}\n# HELP mtl_markets Number of paper markets.\n# TYPE mtl_markets gauge\nmtl_markets {markets}\n# HELP mtl_trades_total Committed paper trades.\n# TYPE mtl_trades_total counter\nmtl_trades_total {trades}\n# HELP mtl_reserve_lamports Aggregate paper reserve lamports.\n# TYPE mtl_reserve_lamports gauge\nmtl_reserve_lamports {reserves}\n"))
+    }).await?;
+    state.metrics.render(&mut snapshot);
+    Ok((
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        snapshot,
+    ))
 }
 
 async fn ready(State(state): State<PgAppState>) -> crate::Result<Json<Value>> {
@@ -478,4 +530,55 @@ async fn orders(State(state): State<PgAppState>, headers: HeaderMap) -> crate::R
         let trades = rows.iter().map(|row| trade_row(row).map_err(api_error)).collect::<crate::Result<Vec<_>>>()?;
         Ok(Json(json!({"orders":trades})))
     }).await
+}
+
+async fn account_route(
+    State(state): State<PgAppState>,
+    headers: HeaderMap,
+) -> crate::Result<Json<Value>> {
+    let hash = crate::accounts::token_hash(&headers)?;
+    state
+        .run(move |pool| {
+            let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
+            let (id, cash) = authenticate(&mut *db, &hash).map_err(api_error)?;
+            crate::pg_portfolio::account(&mut *db, &id, cash).map(Json)
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+struct AuditQuery {
+    #[serde(default)]
+    after: u64,
+    through: Option<u64>,
+}
+
+async fn audit_route(
+    State(state): State<PgAppState>,
+    headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<AuditQuery>,
+) -> crate::Result<Json<crate::audit::Page>> {
+    let hash = crate::accounts::token_hash(&headers)?;
+    state
+        .run(move |pool| {
+            let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
+            let mut tx = db
+                .build_transaction()
+                .isolation_level(IsolationLevel::RepeatableRead)
+                .read_only(true)
+                .start()
+                .map_err(|error| api_error(error.into()))?;
+            let (account, _) = authenticate(&mut tx, &hash).map_err(api_error)?;
+            let head =
+                crate::pg_audit::checkpoint(&mut tx, &account).map_err(crate::audit::api_error)?;
+            let through = query.through.unwrap_or(head.sequence);
+            if query.after > through || through > head.sequence {
+                return Err(invalid("Invalid audit range"));
+            }
+            let page = crate::pg_audit::page(&mut tx, &account, query.after, through)
+                .map_err(crate::audit::api_error)?;
+            tx.commit().map_err(|error| api_error(error.into()))?;
+            Ok(Json(page))
+        })
+        .await
 }

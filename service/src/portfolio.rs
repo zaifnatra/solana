@@ -7,11 +7,11 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
 }
 
-struct Position {
-    quantity: u64,
-    basis: u64,
-    realized: i128,
-    complete: bool,
+pub(crate) struct Position {
+    pub(crate) quantity: u64,
+    pub(crate) basis: u64,
+    pub(crate) realized: i128,
+    pub(crate) complete: bool,
 }
 impl Default for Position {
     fn default() -> Self {
@@ -24,7 +24,7 @@ impl Default for Position {
     }
 }
 impl Position {
-    fn apply(&mut self, side: &str, quantity: u64, total: u64) -> Result<()> {
+    pub(crate) fn apply(&mut self, side: &str, quantity: u64, total: u64) -> Result<()> {
         if quantity == 0 || !matches!(side, "buy" | "sell") {
             return Err(internal());
         }
@@ -50,7 +50,7 @@ impl Position {
     }
 }
 
-fn signed(value: i128) -> Result<i64> {
+pub(crate) fn signed(value: i128) -> Result<i64> {
     i64::try_from(value).map_err(|_| internal())
 }
 

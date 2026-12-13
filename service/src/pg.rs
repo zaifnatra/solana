@@ -82,6 +82,22 @@ pub fn migrate(pool: &PgPool) -> PgResult<()> {
     Ok(())
 }
 
+/// Runtime roles must not apply migrations. Refuse to serve an absent or
+/// unexpected schema before any HTTP listener is bound.
+pub fn verify_schema(pool: &PgPool) -> PgResult<()> {
+    let mut connection = pool.get()?;
+    let version: i32 = connection
+        .query_one(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            &[],
+        )?
+        .get(0);
+    if version != 5 {
+        return Err(format!("Unsupported PostgreSQL schema version: {version}").into());
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 pub enum WriteError<E> {
     Database(postgres::Error),

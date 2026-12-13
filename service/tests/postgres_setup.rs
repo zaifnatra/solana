@@ -2,7 +2,7 @@
 //! The URL must use a local socket or loopback TCP with permission to create
 //! test databases.
 
-use mtl_service::{OrderRequest, QuoteRequest, Side, audit, pg, pg_trading};
+use mtl_service::{OrderRequest, QuoteRequest, Side, audit, pg, pg_audit, pg_trading};
 use postgres::{Client, Config, NoTls};
 use sha2::Digest;
 use std::{
@@ -27,6 +27,7 @@ fn postgres_baseline_is_atomic_and_reentrant() {
 
     let test_url = format!("{base_url} dbname={name}");
     let pool = pg::connect(&test_url, None, 2, true).unwrap();
+    assert!(pg::verify_schema(&pool).is_err());
     {
         let mut connection = pool.get().unwrap();
         connection
@@ -48,6 +49,7 @@ fn postgres_baseline_is_atomic_and_reentrant() {
     }
     pg::migrate(&pool).unwrap();
     pg::migrate(&pool).unwrap();
+    pg::verify_schema(&pool).unwrap();
     {
         let mut connection = pool.get().unwrap();
         let version: i32 = connection
@@ -404,7 +406,50 @@ fn postgres_round_trip_preserves_balances_audit_and_outbox() {
             .unwrap()
             .get(0);
         assert_eq!(outbox, 2);
+        pg_audit::check_database(&mut *connection).unwrap();
+        let page = pg_audit::page(&mut *connection, &account_id, 0, 2).unwrap();
+        assert_eq!(page.entries.len(), 2);
     }
+    let database_url = format!(
+        "{} dbname={name}",
+        std::env::var("MTL_TEST_DATABASE_URL").unwrap()
+    );
+    let audit_cli = env!("CARGO_BIN_EXE_mtl-audit");
+    let check = std::process::Command::new(audit_cli)
+        .arg("check-db")
+        .env("MTL_DATABASE_URL", &database_url)
+        .env("MTL_ALLOW_INSECURE_LOCAL_DB", "1")
+        .output()
+        .unwrap();
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let export = std::process::Command::new(audit_cli)
+        .args(["export", &account_id])
+        .env("MTL_DATABASE_URL", &database_url)
+        .env("MTL_ALLOW_INSECURE_LOCAL_DB", "1")
+        .output()
+        .unwrap();
+    assert!(
+        export.status.success(),
+        "{}",
+        String::from_utf8_lossy(&export.stderr)
+    );
+    let export_file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(export_file.path(), &export.stdout).unwrap();
+    let verify = std::process::Command::new(audit_cli)
+        .args(["verify", export_file.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify.stderr)
+    );
+    let checkpoint: audit::Checkpoint = serde_json::from_slice(&verify.stdout).unwrap();
+    assert_eq!(checkpoint.sequence, 2);
     drop(pool);
     admin
         .batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
@@ -576,6 +621,20 @@ async fn postgres_http_core_flow() {
         call(app.clone(), Method::GET, "/api/v1/markets", None, json!({})).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(markets["markets"].as_array().unwrap().len(), 8);
+    let (status, artists) =
+        call(app.clone(), Method::GET, "/api/v1/artists", None, json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(artists["artists"].as_array().unwrap().len(), 5);
+    let (status, artist) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/artists/KINJI",
+        None,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(artist["artist"]["symbol"], "KINJI");
     let (status, session) = call(
         app.clone(),
         Method::POST,
@@ -586,6 +645,174 @@ async fn postgres_http_core_flow() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     let token = session["token"].as_str().unwrap();
+    let (status, profile) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/profile",
+        Some(token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(profile["profile"]["display_name"], "New supporter");
+    let (status, profile) = call(
+        app.clone(),
+        Method::PUT,
+        "/api/v1/profile",
+        Some(token),
+        json!({"display_name":"Ada","bio":"Music fan"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(profile["profile"]["display_name"], "Ada");
+    let artist_input = json!({
+        "symbol":"TEST","name":"Test Artist","genre":"Jazz",
+        "description":"A local test artist"
+    });
+    let (status, created_artist) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/artists",
+        Some(token),
+        artist_input.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created_artist["artist"]["symbol"], "TEST");
+    let (status, replay_artist) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/artists",
+        Some(token),
+        artist_input,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replay_artist["artist"]["symbol"], "TEST");
+    let artist_update = json!({
+        "name":"Renamed Artist","genre":"Jazz","description":"Updated",
+        "bio":"A bio","image_url":"","website_url":"","music_url":"",
+        "featured_release_id":null
+    });
+    let (status, updated_artist) = call(
+        app.clone(),
+        Method::PUT,
+        "/api/v1/artists/TEST",
+        Some(token),
+        artist_update,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated_artist["artist"]["name"], "Renamed Artist");
+    let release_input = json!({
+        "title":"First release","description":"A song",
+        "preview_url":"https://example.com/song.mp3",
+        "idempotency_key":uuid::Uuid::new_v4().to_string()
+    });
+    let (status, release) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/artists/TEST/releases",
+        Some(token),
+        release_input.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, replay_release) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/artists/TEST/releases",
+        Some(token),
+        release_input,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replay_release["release"]["id"], release["release"]["id"]);
+    let (status, featured) = call(
+        app.clone(), Method::PUT, "/api/v1/artists/TEST", Some(token),
+        json!({"name":"Renamed Artist","genre":"Jazz","description":"Updated","bio":"A bio","image_url":"","website_url":"","music_url":"","featured_release_id":release["release"]["id"]}),
+    ).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        featured["artist"]["featured_release_id"],
+        release["release"]["id"]
+    );
+    let (status, detail) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/artists/TEST",
+        Some(token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["featured_release"]["id"], release["release"]["id"]);
+    let (status, followed) = call(
+        app.clone(),
+        Method::PUT,
+        "/api/v1/artists/TEST/follow",
+        Some(token),
+        json!({"following":true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(followed["following"], true);
+    let (status, feed) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/feed",
+        Some(token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(feed["following"].as_array().unwrap().len(), 1);
+    assert_eq!(feed["releases"][0]["id"], release["release"]["id"]);
+    let (status, other_session) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/sessions",
+        None,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let other_token = other_session["token"].as_str().unwrap();
+    let (status, _) = call(
+        app.clone(), Method::PUT, "/api/v1/artists/TEST", Some(other_token),
+        json!({"name":"Hijack","genre":"Jazz","description":"No","bio":"","image_url":"","website_url":"","music_url":"","featured_release_id":null}),
+    ).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, feed) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/feed",
+        Some(token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(feed["following"].as_array().unwrap().len(), 1);
+    let (status, followed) = call(
+        app.clone(),
+        Method::PUT,
+        "/api/v1/artists/KINJI/follow",
+        Some(token),
+        json!({"following":true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(followed["following"], true);
+    let (status, feed) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/feed",
+        Some(token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(feed["following"].as_array().unwrap().len(), 2);
     let (status, quote) = call(
         app.clone(),
         Method::POST,
@@ -619,6 +846,35 @@ async fn postgres_http_core_flow() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(trade["id"], replay["id"]);
+    let (status, account) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/account",
+        Some(token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        account["cash_lamports"].as_u64().unwrap() + quote["total_lamports"].as_u64().unwrap(),
+        mtl_service::INITIAL_CASH
+    );
+    assert_eq!(account["holdings"][0]["quantity"], 1);
+    assert_eq!(account["performance"]["history_complete"], true);
+    assert_eq!(
+        account["holdings"][0]["cost_basis_lamports"],
+        quote["total_lamports"]
+    );
+    let (status, audit_page) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/audit",
+        Some(token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(audit_page["entries"].as_array().unwrap().len(), 1);
     let (status, orders) = call(
         app.clone(),
         Method::GET,
