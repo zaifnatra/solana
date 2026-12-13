@@ -1,5 +1,21 @@
 name: mtl-dev
 services:
+  postgres:
+    image: postgres:18
+    profiles: [postgres]
+    environment:
+      POSTGRES_USER: mtl_dev
+      POSTGRES_PASSWORD: local-development-only
+      POSTGRES_DB: mtl_dev
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mtl_dev -d mtl_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   api:
     build:
       context: .
@@ -37,3 +53,4 @@ volumes:
   cargo-cache:
   node-modules:
   dev-data:
+  postgres-data:

@@ -16,27 +16,27 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 const ARTIST_SELECT: &str = "SELECT a.symbol,m.name,a.username,m.genre,a.description,a.bio,a.image_url,a.website_url,a.music_url,a.is_demo,m.supply,m.reserve,(SELECT COUNT(*) FROM follows f WHERE f.symbol=a.symbol),EXISTS(SELECT 1 FROM follows f WHERE f.symbol=a.symbol AND f.account_id=?1),a.owner_id,a.featured_release_id FROM artists a JOIN markets m USING(symbol)";
-const ARTIST_ORDER: &str = " ORDER BY CASE a.symbol WHEN 'KINJI' THEN 0 WHEN 'KAYTRA' THEN 1 WHEN 'LEAN' THEN 2 WHEN 'TECCA' THEN 3 WHEN 'BLUE' THEN 4 ELSE 5 END, a.created_at DESC,a.symbol";
+pub(crate) const ARTIST_ORDER: &str = " ORDER BY CASE a.symbol WHEN 'KINJI' THEN 0 WHEN 'KAYTRA' THEN 1 WHEN 'LEAN' THEN 2 WHEN 'TECCA' THEN 3 WHEN 'BLUE' THEN 4 ELSE 5 END, a.created_at DESC,a.symbol";
 
 #[derive(Serialize)]
-struct Artist {
-    symbol: String,
-    name: String,
-    username: String,
-    genre: String,
-    description: String,
-    bio: String,
-    image_url: String,
-    website_url: String,
-    music_url: String,
-    is_demo: bool,
-    supply: u64,
-    reserve_lamports: u64,
-    next_token_lamports: u64,
-    follower_count: u64,
-    following: bool,
-    owner_id: Option<String>,
-    featured_release_id: Option<String>,
+pub(crate) struct Artist {
+    pub(crate) symbol: String,
+    pub(crate) name: String,
+    pub(crate) username: String,
+    pub(crate) genre: String,
+    pub(crate) description: String,
+    pub(crate) bio: String,
+    pub(crate) image_url: String,
+    pub(crate) website_url: String,
+    pub(crate) music_url: String,
+    pub(crate) is_demo: bool,
+    pub(crate) supply: u64,
+    pub(crate) reserve_lamports: u64,
+    pub(crate) next_token_lamports: u64,
+    pub(crate) follower_count: u64,
+    pub(crate) following: bool,
+    pub(crate) owner_id: Option<String>,
+    pub(crate) featured_release_id: Option<String>,
 }
 fn artist_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Artist> {
     let supply = r.get(10)?;
@@ -69,7 +69,7 @@ fn artist(db: &Connection, symbol: &str, viewer: Option<&str>) -> Result<Artist>
     .optional()?
     .ok_or(ApiError(StatusCode::NOT_FOUND, "Artist not found"))
 }
-fn optional_hash(headers: &HeaderMap) -> Result<Option<String>> {
+pub(crate) fn optional_hash(headers: &HeaderMap) -> Result<Option<String>> {
     if headers.contains_key(header::AUTHORIZATION) {
         Ok(Some(token_hash(headers)?))
     } else {
@@ -96,14 +96,14 @@ pub(super) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
 }
 
 #[derive(Serialize)]
-struct Release {
-    id: String,
-    symbol: String,
-    title: String,
-    description: String,
-    preview_url: String,
-    created_at: u64,
-    artist_name: String,
+pub(crate) struct Release {
+    pub(crate) id: String,
+    pub(crate) symbol: String,
+    pub(crate) title: String,
+    pub(crate) description: String,
+    pub(crate) preview_url: String,
+    pub(crate) created_at: u64,
+    pub(crate) artist_name: String,
 }
 fn release_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Release> {
     Ok(Release {
@@ -116,7 +116,7 @@ fn release_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Release> {
         artist_name: r.get(6)?,
     })
 }
-const RELEASE_SELECT: &str = "SELECT r.id,r.symbol,r.title,r.description,r.preview_url,r.created_at,m.name FROM releases r JOIN markets m USING(symbol)";
+pub(crate) const RELEASE_SELECT: &str = "SELECT r.id,r.symbol,r.title,r.description,r.preview_url,r.created_at,m.name FROM releases r JOIN markets m USING(symbol)";
 
 pub(super) async fn detail(
     State(state): State<AppState>,
@@ -145,11 +145,16 @@ pub(super) async fn detail(
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ProfileInput {
-    display_name: String,
+    pub(crate) display_name: String,
     #[serde(default)]
-    bio: String,
+    pub(crate) bio: String,
 }
-fn clean_text(value: &str, max: usize, required: bool, multiline: bool) -> Result<String> {
+pub(crate) fn clean_text(
+    value: &str,
+    max: usize,
+    required: bool,
+    multiline: bool,
+) -> Result<String> {
     let value = value.trim();
     if (required && value.is_empty())
         || value.chars().count() > max
@@ -218,20 +223,20 @@ pub(super) async fn save_profile(
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ArtistInput {
-    symbol: String,
-    name: String,
-    genre: String,
-    description: String,
+    pub(crate) symbol: String,
+    pub(crate) name: String,
+    pub(crate) genre: String,
+    pub(crate) description: String,
     #[serde(default)]
-    bio: String,
+    pub(crate) bio: String,
     #[serde(default)]
-    image_url: String,
+    pub(crate) image_url: String,
     #[serde(default)]
-    website_url: String,
+    pub(crate) website_url: String,
     #[serde(default)]
-    music_url: String,
+    pub(crate) music_url: String,
 }
-fn clean_url(value: &str, image: bool) -> Result<String> {
+pub(crate) fn clean_url(value: &str, image: bool) -> Result<String> {
     let value = value.trim();
     if value.is_empty() {
         return Ok(String::new());
@@ -307,12 +312,7 @@ fn clean_url(value: &str, image: bool) -> Result<String> {
     Ok(value.to_owned())
 }
 
-pub(super) async fn register(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(mut input): Json<ArtistInput>,
-) -> Result<(StatusCode, Json<Value>)> {
-    let hash = token_hash(&headers)?;
+pub(crate) fn prepare_artist_input(mut input: ArtistInput) -> Result<(ArtistInput, String)> {
     input.symbol = input.symbol.trim().to_ascii_uppercase();
     if !(3..=12).contains(&input.symbol.len())
         || !input
@@ -336,6 +336,16 @@ pub(super) async fn register(
     input.website_url = clean_url(&input.website_url, false)?;
     input.music_url = clean_url(&input.music_url, false)?;
     let serialized = serde_json::to_string(&input).map_err(|_| internal())?;
+    Ok((input, serialized))
+}
+
+pub(super) async fn register(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ArtistInput>,
+) -> Result<(StatusCode, Json<Value>)> {
+    let hash = token_hash(&headers)?;
+    let (input, serialized) = prepare_artist_input(input)?;
     state.run(move |db| {
         let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (id,_)=authenticate(&tx,&hash)?;
@@ -357,29 +367,23 @@ pub(super) async fn register(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct FollowInput {
-    following: bool,
+    pub(crate) following: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ArtistUpdate {
-    name: String,
-    genre: String,
-    description: String,
-    bio: String,
-    image_url: String,
-    website_url: String,
-    music_url: String,
-    featured_release_id: Option<String>,
+    pub(crate) name: String,
+    pub(crate) genre: String,
+    pub(crate) description: String,
+    pub(crate) bio: String,
+    pub(crate) image_url: String,
+    pub(crate) website_url: String,
+    pub(crate) music_url: String,
+    pub(crate) featured_release_id: Option<String>,
 }
 
-pub(super) async fn update(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(symbol): Path<String>,
-    Json(mut input): Json<ArtistUpdate>,
-) -> Result<Json<Value>> {
-    let hash = token_hash(&headers)?;
+pub(crate) fn prepare_artist_update(mut input: ArtistUpdate) -> Result<ArtistUpdate> {
     input.name = clean_text(&input.name, 80, true, false)?;
     input.genre = clean_text(&input.genre, 40, true, false)?;
     input.description = clean_text(&input.description, 300, true, true)?;
@@ -390,6 +394,17 @@ pub(super) async fn update(
     }
     input.website_url = clean_url(&input.website_url, false)?;
     input.music_url = clean_url(&input.music_url, false)?;
+    Ok(input)
+}
+
+pub(super) async fn update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(symbol): Path<String>,
+    Json(input): Json<ArtistUpdate>,
+) -> Result<Json<Value>> {
+    let hash = token_hash(&headers)?;
+    let input = prepare_artist_update(input)?;
     state.run(move |db| {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (id, _) = authenticate(&tx, &hash)?;
@@ -453,21 +468,17 @@ pub(super) async fn follow(
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ReleaseInput {
-    title: String,
+    pub(crate) title: String,
     #[serde(default)]
-    description: String,
+    pub(crate) description: String,
     #[serde(default)]
-    preview_url: String,
+    pub(crate) preview_url: String,
     #[serde(default)]
-    idempotency_key: Option<String>,
+    pub(crate) idempotency_key: Option<String>,
 }
-pub(super) async fn publish(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(symbol): Path<String>,
-    Json(mut input): Json<ReleaseInput>,
-) -> Result<(StatusCode, Json<Value>)> {
-    let hash = token_hash(&headers)?;
+pub(crate) fn prepare_release_input(
+    mut input: ReleaseInput,
+) -> Result<(ReleaseInput, String, String)> {
     input.title = clean_text(&input.title, 120, true, false)?;
     input.description = clean_text(&input.description, 1200, false, true)?;
     input.preview_url = clean_url(&input.preview_url, false)?;
@@ -480,6 +491,17 @@ pub(super) async fn publish(
     }
     input.idempotency_key = Some(key.clone());
     let serialized = serde_json::to_string(&input).map_err(|_| internal())?;
+    Ok((input, key, serialized))
+}
+
+pub(super) async fn publish(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(symbol): Path<String>,
+    Json(input): Json<ReleaseInput>,
+) -> Result<(StatusCode, Json<Value>)> {
+    let hash = token_hash(&headers)?;
+    let (input, key, serialized) = prepare_release_input(input)?;
     state.run(move |db| {
         let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (id,_)=authenticate(&tx,&hash)?;

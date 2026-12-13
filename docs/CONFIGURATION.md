@@ -14,6 +14,10 @@ Source: `service/src/main.rs`, `lib.rs`; example: `service/.env.example`.
 | --- | --- | --- |
 | `MTL_BIND` | `127.0.0.1:8080` | Listener; container images use `0.0.0.0:8080` |
 | `MTL_DATABASE` | `mtl.sqlite3` | SQLite file; containers use `/data/mtl.sqlite3`; parent must be writable |
+| `MTL_DATABASE_URL` | unset | When set, serve from PostgreSQL instead of SQLite. Use the private cluster hostname, `sslmode=require`, and the `mtl_app` role. Startup verifies schema version 5 and the audit journal; it does not run migrations |
+| `MTL_DATABASE_CA_FILE` | unset | Required with PostgreSQL: path to the provider CA PEM, mounted read-only into the container. The driver verifies both the CA and hostname |
+| `MTL_DATABASE_POOL_SIZE` | `8` | PostgreSQL connections; integer 1–16 |
+| `MTL_ALLOW_INSECURE_LOCAL_DB` | unset | Set to `1` only with a disposable local Unix socket or loopback PostgreSQL test server; allows `sslmode=disable` there |
 | `MTL_WEB_DIR` | `../web/dist` | Static SPA directory; runtime image uses `/app/web`; Vite handles development assets |
 | `MTL_MAX_ACCOUNTS` | `10000` | Durable account ceiling, integer 1–10,000; invalid values prevent startup |
 | `MTL_METRICS_BIND` | unset (off) | Optional second listener serving only `/metrics`, for a private Prometheus scrape (for example `0.0.0.0:9464` in a container, published only on a private address). A bind failure prevents startup. Its own scrapes are not counted as traffic |
@@ -23,6 +27,47 @@ Dev Compose explicitly sets the log filter and gets listener/path settings from 
 image. Release/production Compose pass the account cap and log filter. Exporting
 an arbitrary service variable on the host does not automatically forward it into
 a container: change an explicit local Compose override when needed.
+
+Apply the PostgreSQL baseline with the dedicated schema owner before starting the
+PostgreSQL service: `cargo run --locked --bin mtl-migrate`. The migrator uses
+`MTL_DATABASE_URL` and `MTL_DATABASE_CA_FILE`, and exits if the schema is newer
+than this build. The service role must not have DDL privileges. Do not set the
+PostgreSQL variables in production Compose until the import and cutover rehearsal
+are complete.
+
+For an isolated local PostgreSQL trial, start the opt-in database with
+`docker compose -f compose.dev.yaml --profile postgres up -d postgres`. From
+`service/`, set `MTL_DATABASE_URL='host=127.0.0.1 port=55432 user=mtl_dev password=local-development-only dbname=mtl_dev sslmode=disable'`
+and `MTL_ALLOW_INSECURE_LOCAL_DB=1`, then run `cargo run --locked --bin mtl-migrate`
+followed by `cargo run --locked --bin mtl-service`. These credentials and plaintext
+exception are only for the loopback development server. The ordinary dev Compose
+API still uses its separate SQLite volume.
+
+Initial PostgreSQL pool creation waits up to 30 seconds for a connection, including
+TLS negotiation. Once initialized, each pool checkout waits at most one second;
+pool saturation still returns promptly instead of holding requests for startup's
+longer deadline.
+
+Startup and `mtl-audit check-db` verify PostgreSQL receipts and audit entries in a
+single repeatable-read, read-only snapshot. Trades committed during verification
+cannot make the counts disagree. Mutations retry the complete transaction on
+serialization failures or deadlocks, including failures while reading the response
+after an update. Three unsuccessful attempts return `503 Service busy`.
+
+The PostgreSQL `/metrics` endpoint also exposes:
+
+| Metric | Meaning |
+| --- | --- |
+| `mtl_db_pool_connections{state="idle\|in_use"}` | Current pooled connections, sampled without checking out a connection |
+| `mtl_db_pool_wait_seconds` | Checkout latency histogram, including failed checkouts |
+| `mtl_db_tx_retries_total{reason="serialization\|deadlock"}` | Actual transaction retries; three failed attempts count as two retries |
+| `mtl_db_aggregate_scrape_success` | `1` when the database aggregate queries succeed, otherwise `0` |
+
+If the aggregate queries fail or pool checkout times out, the scrape still returns
+process and pool metrics. Unavailable account, market, trade and reserve aggregates
+are omitted rather than reported as zero. `/readyz` continues to report database
+availability separately. Database metric labels never contain tokens, account IDs,
+connection strings or user-supplied symbols.
 
 ## Vite development and browser build
 
@@ -72,6 +117,10 @@ service `api`. Production operational steps are in [deployment](DEPLOYMENT.md).
 
 | Variable | Consumer / default |
 | --- | --- |
+| `MTL_TEST_DATABASE_URL` | PostgreSQL integration tests; unset skips database cases. Use only a disposable local server with permission to create and drop test databases |
+| `MTL_TEST_TLS_DATABASE_URL` | Optional TLS integration test connection using a hostname covered by the server certificate |
+| `MTL_TEST_TLS_CA_FILE` | CA PEM for the optional TLS test |
+| `MTL_TEST_TLS_WRONG_HOST_URL` | Same TLS test server reached through a hostname not covered by its certificate; must be rejected |
 | `MTL_TEST_URL` | Paper browser smoke: `http://127.0.0.1:8080`; mocked devnet browser smoke: `http://127.0.0.1:18081` |
 | `MTL_BROWSER_EXECUTABLE` | Optional Chromium-compatible executable path for browser scripts; otherwise Playwright's installed browser |
 | `MTL_QA_OUTPUT` | Mocked devnet screenshots; `test-results/devnet` relative to `web/` |

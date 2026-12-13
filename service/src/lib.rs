@@ -35,6 +35,11 @@ pub(crate) use trading::{TRADE_COLUMNS, trade_row};
 pub mod audit;
 pub mod metrics;
 mod outbox;
+pub mod pg;
+pub mod pg_audit;
+mod pg_portfolio;
+mod pg_social;
+pub mod pg_trading;
 mod portfolio;
 
 pub const INITIAL_CASH: u64 = 100_000_000_000;

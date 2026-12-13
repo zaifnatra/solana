@@ -83,7 +83,7 @@ fn valid_hash(hash: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
-fn validate_checkpoint(checkpoint: &Checkpoint) -> AuditResult<()> {
+pub(crate) fn validate_checkpoint(checkpoint: &Checkpoint) -> AuditResult<()> {
     if checkpoint.version != 1
         || checkpoint.account_id.is_empty()
         || checkpoint.account_id.len() > 128
@@ -96,7 +96,12 @@ fn validate_checkpoint(checkpoint: &Checkpoint) -> AuditResult<()> {
     }
     Ok(())
 }
-fn validate_entry(account: &str, sequence: u64, previous: &str, entry: &Entry) -> AuditResult<()> {
+pub(crate) fn validate_entry(
+    account: &str,
+    sequence: u64,
+    previous: &str,
+    entry: &Entry,
+) -> AuditResult<()> {
     if entry.sequence != sequence
         || entry.previous_hash != previous
         || !valid_hash(&entry.hash)

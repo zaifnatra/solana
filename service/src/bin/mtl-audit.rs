@@ -1,13 +1,50 @@
 //! Offline audit tools. Database commands never migrate or write the database.
-use mtl_service::audit::{self, AuditResult, Checkpoint};
+use mtl_service::{
+    audit::{self, AuditResult, Checkpoint},
+    pg, pg_audit,
+};
+use postgres::IsolationLevel;
 use rusqlite::{Connection, OpenFlags};
 use std::{
     fs::File,
     io::{self, BufReader, Read, Write},
+    path::Path,
 };
+
+fn postgres_pool() -> AuditResult<pg::PgPool> {
+    let url = std::env::var("MTL_DATABASE_URL")?;
+    let ca = std::env::var("MTL_DATABASE_CA_FILE").ok();
+    let allow_local = std::env::var("MTL_ALLOW_INSECURE_LOCAL_DB").as_deref() == Ok("1");
+    pg::connect(&url, ca.as_deref().map(Path::new), 1, allow_local)
+}
 
 fn run(args: &[String]) -> AuditResult<()> {
     match args {
+        [command] if command == "check-db" => {
+            let pool = postgres_pool()?;
+            pg_audit::verify(&pool)?;
+            println!("Audit journal verified (internal consistency; no external checkpoint).");
+        }
+        [command, account] if command == "export" => {
+            let pool = postgres_pool()?;
+            let mut db = pool.get()?;
+            let mut tx = db.build_transaction()
+                .isolation_level(IsolationLevel::RepeatableRead)
+                .read_only(true)
+                .start()?;
+            let through = pg_audit::checkpoint(&mut tx, account)?.sequence;
+            let mut after = 0;
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            loop {
+                let page = pg_audit::page(&mut tx, account, after, through)?;
+                serde_json::to_writer(&mut out, &page)?;
+                writeln!(out)?;
+                after = page.next_after;
+                if !page.has_more { break; }
+            }
+            out.flush()?;
+            tx.commit()?;
+        }
         [command, path] if command == "check-db" => {
             let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
             let tx = db.transaction()?;
@@ -42,7 +79,7 @@ fn run(args: &[String]) -> AuditResult<()> {
             if anchor.is_none() { eprintln!("Verified internal consistency only. Retain this checkpoint independently to detect future rewrites."); }
             println!("{}", serde_json::to_string(&checkpoint)?);
         }
-        _ => return Err("Usage: mtl-audit check-db DATABASE | export DATABASE ACCOUNT_ID | verify EXPORT.jsonl [CHECKPOINT.json]".into()),
+        _ => return Err("Usage: mtl-audit check-db [SQLITE_DATABASE] | export [SQLITE_DATABASE] ACCOUNT_ID | verify EXPORT.jsonl [CHECKPOINT.json] (PostgreSQL commands use MTL_DATABASE_URL)".into()),
     }
     Ok(())
 }

@@ -43,6 +43,41 @@ docker compose -f compose.dev.yaml exec -T api sh -c 'cargo fmt --check --manife
 Add your local override file to both commands if used during startup. Cargo tests
 use temporary files, not `/data/mtl.sqlite3`. Avoid a login shell that replaces PATH.
 
+## PostgreSQL regression checks
+
+Start the opt-in local database described in
+[configuration](CONFIGURATION.md#rust-service-runtime), then run from `service/`:
+
+```sh
+MTL_TEST_DATABASE_URL='host=127.0.0.1 port=55432 user=mtl_dev password=local-development-only sslmode=disable' cargo test --locked
+```
+
+The test role must be able to create and drop databases. Each test uses a uniquely
+named throwaway database; never point this variable at a shared or production
+cluster. Without `MTL_TEST_DATABASE_URL`, database-dependent cases return early,
+so a successful default Cargo run alone does not prove PostgreSQL behavior. CI
+provides a PostgreSQL 18 service and sets this variable.
+
+The PostgreSQL suites cover:
+
+- Startup verification while a valid receipt and audit entry commit concurrently,
+  audit tampering, append-only guards and frozen export checkpoints.
+- Serialization and deadlock retries during mutation response reads and at commit,
+  retry exhaustion, nonretryable failures and complete rollback.
+- Real concurrent orders against one account, mismatched requests racing on one
+  idempotency key, and a final outbox failure rolling back all settlement writes.
+- Artist ownership and atomic validation, registration/release replay, release
+  limits, profile isolation, and portfolio accounting beyond the latest 100 orders.
+- Pool saturation and recovery, retry counters, checkout latency and scrapes that
+  retain diagnostics when database aggregates cannot be read.
+
+The separate TLS check runs only when all three variables are set:
+`MTL_TEST_TLS_DATABASE_URL`, `MTL_TEST_TLS_CA_FILE`, and
+`MTL_TEST_TLS_WRONG_HOST_URL`. Use a disposable server with a valid certificate
+for the first URL and an uncovered hostname in the second. It verifies that the
+valid connection succeeds and the hostname mismatch fails; ordinary plaintext
+CI database tests do not exercise this check.
+
 ## Browser/API integration: disposable state only
 
 `web/scripts/browser-smoke.mjs` creates accounts, trades, artist markets, follows

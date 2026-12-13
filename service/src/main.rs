@@ -1,4 +1,5 @@
-use mtl_service::{AppState, metrics_router, router};
+use mtl_service::{AppState, metrics_router, pg, pg_audit, pg_trading, router};
+use std::path::PathBuf;
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;
 
@@ -22,21 +23,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !(1..=10000).contains(&max_accounts) {
         return Err("MTL_MAX_ACCOUNTS must be between 1 and 10000".into());
     }
-    let state = AppState::open(database, max_accounts)
-        .map_err(|e| format!("Storage initialization failed: {e:?}"))?;
+    let (app, metrics_app) = if let Ok(database_url) = std::env::var("MTL_DATABASE_URL") {
+        let ca_file = std::env::var_os("MTL_DATABASE_CA_FILE").map(PathBuf::from);
+        let pool_size = std::env::var("MTL_DATABASE_POOL_SIZE")
+            .unwrap_or_else(|_| "8".into())
+            .parse::<u32>()?;
+        let allow_insecure_local =
+            std::env::var("MTL_ALLOW_INSECURE_LOCAL_DB").is_ok_and(|value| value == "1");
+        let state = tokio::task::spawn_blocking(move || -> Result<_, String> {
+            let pool = pg::connect(
+                &database_url,
+                ca_file.as_deref(),
+                pool_size,
+                allow_insecure_local,
+            )
+            .map_err(|error| format!("PostgreSQL connection failed: {error}"))?;
+            pg::verify_schema(&pool)
+                .map_err(|error| format!("PostgreSQL schema check failed: {error}"))?;
+            pg_audit::verify(&pool)
+                .map_err(|error| format!("PostgreSQL audit check failed: {error}"))?;
+            pg_trading::PgAppState::new(pool, max_accounts)
+                .map_err(|error| format!("PostgreSQL state failed: {error:?}"))
+        })
+        .await??;
+        tracing::info!("PostgreSQL storage verified");
+        (
+            pg_trading::router(state.clone()),
+            pg_trading::metrics_router(state),
+        )
+    } else {
+        let state = AppState::open(database, max_accounts)
+            .map_err(|e| format!("Storage initialization failed: {e:?}"))?;
+        (router(state.clone()), metrics_router(state))
+    };
     // Optional private listener for Prometheus. Bind it to an address that only the
     // monitoring network can reach; the public port keeps its own `/metrics` route.
     if let Ok(metrics_bind) = std::env::var("MTL_METRICS_BIND") {
         let listener = tokio::net::TcpListener::bind(&metrics_bind).await?;
         tracing::info!(address=%metrics_bind, "metrics listener started");
-        let metrics_app = metrics_router(state.clone());
         tokio::spawn(async move {
             if let Err(error) = axum::serve(listener, metrics_app).await {
                 tracing::error!(%error, "metrics listener stopped");
             }
         });
     }
-    let app = router(state).fallback_service(
+    let app = app.fallback_service(
         ServeDir::new(&web_dir).not_found_service(ServeFile::new(format!("{web_dir}/index.html"))),
     );
     let listener = tokio::net::TcpListener::bind(&bind).await?;
