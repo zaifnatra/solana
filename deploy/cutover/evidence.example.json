@@ -1,0 +1,126 @@
+{
+  "format": 1,
+  "candidate": {
+    "cluster_id": null,
+    "commit": null,
+    "database_host": null,
+    "database_ipv4": null,
+    "database_port": null,
+    "hostname": null,
+    "image": null,
+    "importer_sha256": null,
+    "pool_size": null
+  },
+  "build": {
+    "commit": null,
+    "completed_at": null,
+    "image": null,
+    "importer_sha256": null,
+    "report": {
+      "path": null,
+      "sha256": null
+    },
+    "status": "pending"
+  },
+  "network": {
+    "ca_sha256": null,
+    "cluster_id": null,
+    "completed_at": null,
+    "database_host": null,
+    "database_ipv4": null,
+    "database_port": null,
+    "egress_allowlist_verified": null,
+    "host_access_blocked": null,
+    "metrics_unpublished": null,
+    "private_dns_verified": null,
+    "report": {
+      "path": null,
+      "sha256": null
+    },
+    "status": "pending",
+    "tls_hostname_verified": null,
+    "trusted_sources_verified": null
+  },
+  "backup": {
+    "cluster_id": null,
+    "completed_at": null,
+    "dump_sha256": null,
+    "report": {
+      "path": null,
+      "sha256": null
+    },
+    "status": "pending"
+  },
+  "restore": {
+    "audit_ok": null,
+    "cluster_id": null,
+    "completed_at": null,
+    "dump_sha256": null,
+    "duration_seconds": null,
+    "report": {
+      "path": null,
+      "sha256": null
+    },
+    "status": "pending"
+  },
+  "pitr": {
+    "audit_ok": null,
+    "cluster_id": null,
+    "completed_at": null,
+    "duration_seconds": null,
+    "report": {
+      "path": null,
+      "sha256": null
+    },
+    "rpo_seconds": null,
+    "status": "pending"
+  },
+  "import_rehearsal": {
+    "audit_ok": null,
+    "commit": null,
+    "completed_at": null,
+    "duration_seconds": null,
+    "image": null,
+    "importer_sha256": null,
+    "production_backup_copy": null,
+    "production_backup_sha256": null,
+    "report": {
+      "path": null,
+      "sha256": null
+    },
+    "status": "pending"
+  },
+  "smoke": {
+    "commit": null,
+    "completed_at": null,
+    "disposable_database": null,
+    "image": null,
+    "importer_sha256": null,
+    "passed": null,
+    "report": {
+      "path": null,
+      "sha256": null
+    },
+    "status": "pending"
+  },
+  "monitoring": {
+    "alert_drill_passed": null,
+    "completed_at": null,
+    "continuous": null,
+    "ended_at": null,
+    "hostname": null,
+    "report": {
+      "path": null,
+      "sha256": null
+    },
+    "started_at": null,
+    "status": "pending"
+  },
+  "maintenance": {
+    "announced_at": null,
+    "change_reference": null,
+    "ends_at": null,
+    "operator": null,
+    "starts_at": null
+  }
+}

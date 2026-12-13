@@ -1,0 +1,11 @@
+# Apply last, using compose.production.yaml as the FIRST file (paths are repo-root-relative).
+# Start/recreate only gateway and caddy to install/remove the write barrier.
+services:
+  gateway:
+    volumes: !override
+      - ./deploy/cutover/nginx.maintenance.conf:/etc/nginx/nginx.conf:ro
+  caddy:
+    volumes: !override
+      - ./deploy/cutover/Caddyfile.maintenance:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
