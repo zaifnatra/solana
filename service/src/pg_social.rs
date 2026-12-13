@@ -5,7 +5,7 @@ use crate::{
     ApiError,
     artists::{self, Artist, ProfileInput, Release},
     conflict, curve, internal, now, pg,
-    pg_trading::{PgAppState, amount, api_error, authenticate},
+    pg_trading::{PgAppState, amount, api_error, authenticate, snapshot},
 };
 use axum::{
     Json, Router,
@@ -140,16 +140,17 @@ async fn detail(
 ) -> crate::Result<Json<Value>> {
     let hash = artists::optional_hash(&headers)?;
     state.run(move |pool| {
-        let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
-        let id = viewer(&mut *db, hash)?;
-        let current = artist(&mut *db, &symbol, id.as_deref())?;
-        let rows = db.query(&format!("{} WHERE r.symbol=$1 ORDER BY r.seq DESC LIMIT 100", artists::RELEASE_SELECT), &[&symbol]).map_err(pg_error)?;
-        let releases = rows.iter().map(release_row).collect::<crate::Result<Vec<_>>>()?;
-        let featured = current.featured_release_id.as_ref().map(|release_id| {
-            let row = db.query_one(&format!("{} WHERE r.id=$1 AND r.symbol=$2", artists::RELEASE_SELECT), &[release_id, &symbol]).map_err(pg_error)?;
-            release_row(&row)
-        }).transpose()?;
-        Ok(Json(json!({"artist":current,"releases":releases,"featured_release":featured,"mode":"paper"})))
+        snapshot(&pool, |tx| {
+            let id = viewer(tx, hash)?;
+            let current = artist(tx, &symbol, id.as_deref())?;
+            let rows = tx.query(&format!("{} WHERE r.symbol=$1 ORDER BY r.seq DESC LIMIT 100", artists::RELEASE_SELECT), &[&symbol]).map_err(pg_error)?;
+            let releases = rows.iter().map(release_row).collect::<crate::Result<Vec<_>>>()?;
+            let featured = current.featured_release_id.as_ref().map(|release_id| {
+                let row = tx.query_one(&format!("{} WHERE r.id=$1 AND r.symbol=$2", artists::RELEASE_SELECT), &[release_id, &symbol]).map_err(pg_error)?;
+                release_row(&row)
+            }).transpose()?;
+            Ok(Json(json!({"artist":current,"releases":releases,"featured_release":featured,"mode":"paper"})))
+        })
     }).await
 }
 
@@ -160,9 +161,10 @@ async fn profile(
     let hash = crate::accounts::token_hash(&headers)?;
     state
         .run(move |pool| {
-            let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
-            let (id, _) = authenticate(&mut *db, &hash).map_err(api_error)?;
-            profile_response(&mut *db, &id)
+            snapshot(&pool, |tx| {
+                let (id, _) = authenticate(tx, &hash).map_err(api_error)?;
+                profile_response(tx, &id)
+            })
         })
         .await
 }
@@ -344,12 +346,13 @@ async fn publish(
 async fn feed(State(state): State<PgAppState>, headers: HeaderMap) -> crate::Result<Json<Value>> {
     let hash = crate::accounts::token_hash(&headers)?;
     state.run(move |pool| {
-        let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
-        let (id, _) = authenticate(&mut *db, &hash).map_err(api_error)?;
-        let rows = db.query(&format!("{ARTIST_SELECT} WHERE EXISTS(SELECT 1 FROM follows f WHERE f.symbol=a.symbol AND f.account_id=$2){}", artists::ARTIST_ORDER), &[&Some(id.as_str()), &id]).map_err(pg_error)?;
-        let following = rows.iter().map(artist_row).collect::<crate::Result<Vec<_>>>()?;
-        let rows = db.query(&format!("{} WHERE EXISTS(SELECT 1 FROM follows f WHERE f.symbol=r.symbol AND f.account_id=$1) ORDER BY r.seq DESC LIMIT 100", artists::RELEASE_SELECT), &[&id]).map_err(pg_error)?;
-        let releases = rows.iter().map(release_row).collect::<crate::Result<Vec<_>>>()?;
-        Ok(Json(json!({"following":following,"releases":releases})))
+        snapshot(&pool, |tx| {
+            let (id, _) = authenticate(tx, &hash).map_err(api_error)?;
+            let rows = tx.query(&format!("{ARTIST_SELECT} WHERE EXISTS(SELECT 1 FROM follows f WHERE f.symbol=a.symbol AND f.account_id=$2){}", artists::ARTIST_ORDER), &[&Some(id.as_str()), &id]).map_err(pg_error)?;
+            let following = rows.iter().map(artist_row).collect::<crate::Result<Vec<_>>>()?;
+            let rows = tx.query(&format!("{} WHERE EXISTS(SELECT 1 FROM follows f WHERE f.symbol=r.symbol AND f.account_id=$1) ORDER BY r.seq DESC LIMIT 100", artists::RELEASE_SELECT), &[&id]).map_err(pg_error)?;
+            let releases = rows.iter().map(release_row).collect::<crate::Result<Vec<_>>>()?;
+            Ok(Json(json!({"following":following,"releases":releases})))
+        })
     }).await
 }

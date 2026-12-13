@@ -50,6 +50,22 @@ pub(crate) fn api_error(error: pg::WriteError<ApiError>) -> ApiError {
     }
 }
 
+pub(crate) fn snapshot<T>(
+    pool: &pg::PgPool,
+    work: impl FnOnce(&mut postgres::Transaction<'_>) -> crate::Result<T>,
+) -> crate::Result<T> {
+    let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
+    let mut tx = db
+        .build_transaction()
+        .isolation_level(IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()
+        .map_err(|error| api_error(error.into()))?;
+    let result = work(&mut tx)?;
+    tx.commit().map_err(|error| api_error(error.into()))?;
+    Ok(result)
+}
+
 fn stored(value: u64) -> PgResult<i64> {
     i64::try_from(value).map_err(|_| domain(internal()))
 }
@@ -539,9 +555,10 @@ async fn account_route(
     let hash = crate::accounts::token_hash(&headers)?;
     state
         .run(move |pool| {
-            let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
-            let (id, cash) = authenticate(&mut *db, &hash).map_err(api_error)?;
-            crate::pg_portfolio::account(&mut *db, &id, cash).map(Json)
+            snapshot(&pool, |tx| {
+                let (id, cash) = authenticate(tx, &hash).map_err(api_error)?;
+                crate::pg_portfolio::account(tx, &id, cash).map(Json)
+            })
         })
         .await
 }
