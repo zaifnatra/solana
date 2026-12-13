@@ -143,8 +143,17 @@ prometheus.scrape "blackbox" {
 
 // Opt-in phase 4 targets. Disabled unless deploy/database/compose.yaml is used;
 // installing this config alone does not enable database alerts or network calls.
+discovery.relabel "postgres_enabled" {
+  targets = [{"__address__" = "postgres-exporter:9187", "host" = "app", "__enabled__" = sys.env("MTL_POSTGRES_MONITORING_ENABLED")}]
+  rule {
+    source_labels = ["__enabled__"]
+    regex         = "1"
+    action        = "keep"
+  }
+}
+
 prometheus.scrape "postgres" {
-  targets         = sys.env("MTL_POSTGRES_MONITORING_ENABLED") == "1" ? [{"__address__" = "postgres-exporter:9187", "host" = "app"}] : []
+  targets         = discovery.relabel.postgres_enabled.output
   job_name        = "postgres"
   scrape_interval = "60s"
   forward_to      = [prometheus.relabel.postgres.receiver]
@@ -165,8 +174,17 @@ prometheus.relabel "postgres" {
   }
 }
 
+discovery.relabel "database_jobs_enabled" {
+  targets = [{"__address__" = "database-job-metrics:9407", "host" = "app", "__enabled__" = sys.env("MTL_POSTGRES_MONITORING_ENABLED")}]
+  rule {
+    source_labels = ["__enabled__"]
+    regex         = "1"
+    action        = "keep"
+  }
+}
+
 prometheus.scrape "database_jobs" {
-  targets         = sys.env("MTL_POSTGRES_MONITORING_ENABLED") == "1" ? [{"__address__" = "database-job-metrics:9407", "host" = "app"}] : []
+  targets         = discovery.relabel.database_jobs_enabled.output
   job_name        = "database-jobs"
   scrape_interval = "60s"
   forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
