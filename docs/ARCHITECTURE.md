@@ -54,6 +54,11 @@ constructs routes and SPA fallback, then binds the listener. A startup failure
 prevents traffic. Shutdown signals drain requests. It does not fetch media URLs,
 run background settlement, or synchronize paper positions with Solana.
 
+`service/src/lib.rs` owns shared state, migrations, middleware, and router
+assembly. Account/session handlers live in `accounts.rs`; market, quote, and
+settlement handlers live in `trading.rs`. Artist and audit modules register their
+own routes. This layout changes no storage or settlement behavior.
+
 `service/src/lib.rs` includes the pure curve source from the existing Anchor
 program. The service does not call Solana or impersonate a wallet. The original
 `engine/` and `staging/` remain the separate on-chain development path.

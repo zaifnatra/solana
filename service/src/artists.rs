@@ -2,6 +2,19 @@
 use super::*;
 use axum::extract::Path;
 
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/artists", get(list).post(register))
+        .route("/api/v1/artists/{symbol}", get(detail).put(update))
+        .route(
+            "/api/v1/artists/{symbol}/follow",
+            axum::routing::put(follow),
+        )
+        .route("/api/v1/artists/{symbol}/releases", post(publish))
+        .route("/api/v1/profile", get(profile).put(save_profile))
+        .route("/api/v1/feed", get(feed))
+}
+
 const ARTIST_SELECT: &str = "SELECT a.symbol,m.name,a.username,m.genre,a.description,a.bio,a.image_url,a.website_url,a.music_url,a.is_demo,m.supply,m.reserve,(SELECT COUNT(*) FROM follows f WHERE f.symbol=a.symbol),EXISTS(SELECT 1 FROM follows f WHERE f.symbol=a.symbol AND f.account_id=?1),a.owner_id,a.featured_release_id FROM artists a JOIN markets m USING(symbol)";
 const ARTIST_ORDER: &str = " ORDER BY CASE a.symbol WHEN 'KINJI' THEN 0 WHEN 'KAYTRA' THEN 1 WHEN 'LEAN' THEN 2 WHEN 'TECCA' THEN 3 WHEN 'BLUE' THEN 4 ELSE 5 END, a.created_at DESC,a.symbol";
 
