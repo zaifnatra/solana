@@ -22,6 +22,15 @@ struct TradeEvent<'a> {
 }
 
 pub(crate) fn append(tx: &Transaction<'_>, trade: &Trade, supply_after: u64) -> Result<()> {
+    let (occurred_at_ms, payload) = payload(trade, supply_after)?;
+    tx.execute(
+        "INSERT INTO analytics_outbox(event_id,schema_version,event_type,occurred_at_ms,payload_json) VALUES(?1,1,'trade.executed',?2,?3)",
+        params![trade.id, occurred_at_ms, payload],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn payload(trade: &Trade, supply_after: u64) -> Result<(u64, String)> {
     let occurred_at_ms = trade.created_at.checked_mul(1_000).ok_or_else(internal)?;
     let event = TradeEvent {
         event_id: &trade.id,
@@ -38,11 +47,7 @@ pub(crate) fn append(tx: &Transaction<'_>, trade: &Trade, supply_after: u64) -> 
         supply_after: supply_after.to_string(),
     };
     let payload = serde_json::to_string(&event).map_err(|_| internal())?;
-    tx.execute(
-        "INSERT INTO analytics_outbox(event_id,schema_version,event_type,occurred_at_ms,payload_json) VALUES(?1,1,'trade.executed',?2,?3)",
-        params![trade.id, occurred_at_ms, payload],
-    )?;
-    Ok(())
+    Ok((occurred_at_ms, payload))
 }
 
 /// Upgrade old databases without changing receipts or their audit hashes.

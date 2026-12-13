@@ -2,8 +2,9 @@
 //! The URL must use a local socket or loopback TCP with permission to create
 //! test databases.
 
-use mtl_service::pg;
+use mtl_service::{OrderRequest, QuoteRequest, Side, audit, pg, pg_trading};
 use postgres::{Client, Config, NoTls};
+use sha2::Digest;
 use std::{
     path::Path,
     str::FromStr,
@@ -313,4 +314,328 @@ fn serializable_writes_keep_audit_sequence_gap_free() {
     admin
         .batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
         .unwrap();
+}
+
+#[test]
+fn postgres_round_trip_preserves_balances_audit_and_outbox() {
+    let Some((mut admin, pool, name)) = disposable_database() else {
+        return;
+    };
+    let (token, account_id) = pg_trading::create_session(&pool, 1).unwrap();
+    assert!(pg_trading::create_session(&pool, 1).is_err());
+    let token_hash = format!("{:x}", sha2::Sha256::digest(token.as_bytes()));
+    let buy_quote = pg_trading::quote(
+        &pool,
+        &token_hash,
+        &QuoteRequest {
+            symbol: "ECHO".into(),
+            side: Side::Buy,
+            quantity: 3,
+        },
+    )
+    .unwrap();
+    let buy_request = OrderRequest {
+        symbol: "ECHO".into(),
+        side: Side::Buy,
+        quantity: 3,
+        limit_lamports: buy_quote.total_lamports,
+        expires_at: buy_quote.expires_at,
+        idempotency_key: uuid::Uuid::new_v4().to_string(),
+    };
+    let (buy, replayed) = pg_trading::execute_order(&pool, &token_hash, &buy_request).unwrap();
+    assert!(!replayed);
+    let (retry, replayed) = pg_trading::execute_order(&pool, &token_hash, &buy_request).unwrap();
+    assert!(replayed);
+    assert_eq!(retry.id, buy.id);
+    let sell_quote = pg_trading::quote(
+        &pool,
+        &token_hash,
+        &QuoteRequest {
+            symbol: "ECHO".into(),
+            side: Side::Sell,
+            quantity: 3,
+        },
+    )
+    .unwrap();
+    let sell_request = OrderRequest {
+        symbol: "ECHO".into(),
+        side: Side::Sell,
+        quantity: 3,
+        limit_lamports: sell_quote.total_lamports,
+        expires_at: sell_quote.expires_at,
+        idempotency_key: uuid::Uuid::new_v4().to_string(),
+    };
+    let (sell, replayed) = pg_trading::execute_order(&pool, &token_hash, &sell_request).unwrap();
+    assert!(!replayed);
+    {
+        let mut connection = pool.get().unwrap();
+        let cash: i64 = connection
+            .query_one("SELECT cash FROM accounts WHERE id=$1", &[&account_id])
+            .unwrap()
+            .get(0);
+        let market = connection
+            .query_one(
+                "SELECT supply,reserve FROM markets WHERE symbol='ECHO'",
+                &[],
+            )
+            .unwrap();
+        let supply: i64 = market.get(0);
+        let reserve: i64 = market.get(1);
+        let fees: i64 = connection
+            .query_one(
+                "SELECT COALESCE(SUM(fee_lamports),0)::bigint FROM trades WHERE account_id=$1",
+                &[&account_id],
+            )
+            .unwrap()
+            .get(0);
+        assert_eq!((supply, reserve), (0, 0));
+        assert_eq!(cash + reserve + fees, mtl_service::INITIAL_CASH as i64);
+        let rows = connection.query("SELECT sequence,previous_hash,entry_hash FROM trade_audit WHERE account_id=$1 ORDER BY sequence", &[&account_id]).unwrap();
+        assert_eq!(rows.len(), 2);
+        let genesis = audit::genesis(&account_id);
+        let first_hash = audit::entry_hash(&account_id, 1, &genesis, &buy);
+        let second_hash = audit::entry_hash(&account_id, 2, &first_hash, &sell);
+        assert_eq!(rows[0].get::<_, String>(1), genesis);
+        assert_eq!(rows[0].get::<_, String>(2), first_hash);
+        assert_eq!(rows[1].get::<_, String>(1), first_hash);
+        assert_eq!(rows[1].get::<_, String>(2), second_hash);
+        let outbox: i64 = connection
+            .query_one("SELECT COUNT(*) FROM analytics_outbox", &[])
+            .unwrap()
+            .get(0);
+        assert_eq!(outbox, 2);
+    }
+    drop(pool);
+    admin
+        .batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
+        .unwrap();
+}
+
+#[test]
+fn concurrent_orders_reprice_and_replay_once() {
+    let Some((mut admin, pool, name)) = disposable_database() else {
+        return;
+    };
+    let (first_token, _) = pg_trading::create_session(&pool, 10).unwrap();
+    let (second_token, _) = pg_trading::create_session(&pool, 10).unwrap();
+    let first_hash = format!("{:x}", sha2::Sha256::digest(first_token.as_bytes()));
+    let second_hash = format!("{:x}", sha2::Sha256::digest(second_token.as_bytes()));
+    let quote = pg_trading::quote(
+        &pool,
+        &first_hash,
+        &QuoteRequest {
+            symbol: "ECHO".into(),
+            side: Side::Buy,
+            quantity: 1,
+        },
+    )
+    .unwrap();
+    let requests = [first_hash.clone(), second_hash]
+        .into_iter()
+        .map(|hash| {
+            (
+                hash,
+                OrderRequest {
+                    symbol: "ECHO".into(),
+                    side: Side::Buy,
+                    quantity: 1,
+                    limit_lamports: quote.total_lamports,
+                    expires_at: quote.expires_at,
+                    idempotency_key: uuid::Uuid::new_v4().to_string(),
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    let barrier = Arc::new(Barrier::new(2));
+    let handles = requests
+        .into_iter()
+        .map(|(hash, request)| {
+            let pool = pool.clone();
+            let barrier = barrier.clone();
+            thread::spawn(move || {
+                barrier.wait();
+                pg_trading::execute_order(&pool, &hash, &request)
+            })
+        })
+        .collect::<Vec<_>>();
+    let outcomes = handles
+        .into_iter()
+        .map(|handle| handle.join().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(outcomes.iter().filter(|result| result.is_ok()).count(), 1);
+    let retry_quote = pg_trading::quote(
+        &pool,
+        &first_hash,
+        &QuoteRequest {
+            symbol: "NOVA".into(),
+            side: Side::Buy,
+            quantity: 1,
+        },
+    )
+    .unwrap();
+    let retry_request = OrderRequest {
+        symbol: "NOVA".into(),
+        side: Side::Buy,
+        quantity: 1,
+        limit_lamports: retry_quote.total_lamports,
+        expires_at: retry_quote.expires_at,
+        idempotency_key: uuid::Uuid::new_v4().to_string(),
+    };
+    let barrier = Arc::new(Barrier::new(2));
+    let handles = (0..2)
+        .map(|_| {
+            let pool = pool.clone();
+            let hash = first_hash.clone();
+            let request = retry_request.clone();
+            let barrier = barrier.clone();
+            thread::spawn(move || {
+                barrier.wait();
+                pg_trading::execute_order(&pool, &hash, &request)
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut receipts = handles
+        .into_iter()
+        .map(|handle| handle.join().unwrap().unwrap())
+        .collect::<Vec<_>>();
+    receipts.sort_by_key(|(_, replayed)| *replayed);
+    assert_eq!(receipts[0].0.id, receipts[1].0.id);
+    assert!(!receipts[0].1);
+    assert!(receipts[1].1);
+    {
+        let mut connection = pool.get().unwrap();
+        let echo_supply: i64 = connection
+            .query_one("SELECT supply FROM markets WHERE symbol='ECHO'", &[])
+            .unwrap()
+            .get(0);
+        let nova_supply: i64 = connection
+            .query_one("SELECT supply FROM markets WHERE symbol='NOVA'", &[])
+            .unwrap()
+            .get(0);
+        let trades: i64 = connection
+            .query_one("SELECT COUNT(*) FROM trades", &[])
+            .unwrap()
+            .get(0);
+        assert_eq!((echo_supply, nova_supply, trades), (1, 1, 2));
+    }
+    drop(pool);
+    admin
+        .batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
+        .unwrap();
+}
+
+#[tokio::test]
+async fn postgres_http_core_flow() {
+    use axum::{
+        Router,
+        body::Body,
+        http::{Method, Request, StatusCode},
+    };
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    async fn call(
+        app: Router,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("content-type", "application/json");
+        if let Some(token) = token {
+            builder = builder.header("authorization", format!("Bearer {token}"));
+        }
+        let response = app
+            .oneshot(builder.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    let Some((mut admin, pool, name)) = tokio::task::spawn_blocking(disposable_database)
+        .await
+        .unwrap()
+    else {
+        return;
+    };
+    let state = pg_trading::PgAppState::new(pool.clone(), 10).unwrap();
+    let app = pg_trading::router(state);
+    assert_eq!(
+        call(app.clone(), Method::GET, "/readyz", None, json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (status, markets) =
+        call(app.clone(), Method::GET, "/api/v1/markets", None, json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(markets["markets"].as_array().unwrap().len(), 8);
+    let (status, session) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/sessions",
+        None,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let token = session["token"].as_str().unwrap();
+    let (status, quote) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/quotes",
+        Some(token),
+        json!({"symbol":"ECHO","side":"buy","quantity":1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let request = json!({
+        "symbol":"ECHO","side":"buy","quantity":1,
+        "limit_lamports":quote["total_lamports"],"expires_at":quote["expires_at"],
+        "idempotency_key":uuid::Uuid::new_v4().to_string(),
+    });
+    let (status, trade) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/orders",
+        Some(token),
+        request.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, replay) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/orders",
+        Some(token),
+        request,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(trade["id"], replay["id"]);
+    let (status, orders) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/orders",
+        Some(token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(orders["orders"].as_array().unwrap().len(), 1);
+    drop(app);
+    tokio::task::spawn_blocking(move || {
+        drop(pool);
+        admin
+            .batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
+            .unwrap();
+    })
+    .await
+    .unwrap();
 }

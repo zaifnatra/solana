@@ -76,6 +76,12 @@ fn price(db: &Connection, request: &QuoteRequest) -> Result<Quote> {
         )
         .optional()?
         .ok_or(ApiError(StatusCode::NOT_FOUND, "Market not found"))?;
+    quote_for_supply(request, supply)
+}
+pub(crate) fn quote_for_supply(request: &QuoteRequest, supply: u64) -> Result<Quote> {
+    if request.quantity == 0 || request.quantity > MAX_ORDER {
+        return Err(invalid("Quantity must be between 1 and 10000 whole tokens"));
+    }
     let gross = match request.side {
         Side::Buy => {
             if supply + request.quantity > MAX_SUPPLY {
@@ -180,7 +186,7 @@ const NO_TOKENS: &str = "Insufficient token balance";
 const QUOTE_EXPIRED: &str = "Quote expired; request a fresh quote";
 const KEY_REUSED: &str = "Idempotency key already used for a different order";
 
-fn order_outcome(error: &ApiError) -> OrderOutcome {
+pub(crate) fn order_outcome(error: &ApiError) -> OrderOutcome {
     match (error.0, error.1) {
         (_, PRICE_ABOVE_LIMIT | PRICE_BELOW_LIMIT) => OrderOutcome::PriceMoved,
         (_, NO_PAPER_SOL | NO_TOKENS) => OrderOutcome::InsufficientFunds,
