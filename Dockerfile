@@ -22,7 +22,7 @@ ARG MTL_BUILD_REVISION=unknown
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     cargo test --locked --manifest-path service/Cargo.toml \
-    && cargo build --locked --release --manifest-path service/Cargo.toml
+    && cargo build --locked --release --bins --manifest-path service/Cargo.toml
 
 # Development targets use source mounts and persistent dependency/build caches.
 FROM ${NODE_IMAGE} AS web-dev
@@ -53,6 +53,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && mkdir /data && chown mtl:mtl /data
 COPY --from=rust-build /app/service/target/release/mtl-service /usr/local/bin/mtl-service
 COPY --from=rust-build /app/service/target/release/mtl-audit /usr/local/bin/mtl-audit
+COPY --from=rust-build /app/service/target/release/mtl-migrate /usr/local/bin/mtl-migrate
+COPY --from=rust-build /app/service/target/release/mtl-import-sqlite /usr/local/bin/mtl-import-sqlite
 COPY --from=web-build /app/web/dist /app/web
 ENV MTL_BIND=0.0.0.0:8080 MTL_DATABASE=/data/mtl.sqlite3 MTL_WEB_DIR=/app/web
 USER 10001:10001
