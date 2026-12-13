@@ -2,6 +2,11 @@
 use super::*;
 use std::collections::BTreeMap;
 
+// Portfolio data is served by accounts::account; there is no standalone route yet.
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+}
+
 struct Position {
     quantity: u64,
     basis: u64,

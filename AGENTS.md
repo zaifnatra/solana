@@ -28,7 +28,9 @@ when you stop early, and never push to `main` or merge any PR.
 | `web/src/state/` | Paper identity, refresh lifecycle, pending trade state |
 | `web/src/engine/index.js` | Browser storage and the paper HTTP API boundary; not Anchor |
 | `web/src/devnet/` | Devnet manifest, account validation, ABI, signing and recovery |
-| `service/src/lib.rs` | Axum routes, SQLite access, sessions, quotes and atomic settlement |
+| `service/src/lib.rs` | Shared Axum state, startup migrations, middleware and router assembly |
+| `service/src/accounts.rs` | Paper sessions, authentication and account access |
+| `service/src/trading.rs` | Markets, quotes, receipts and atomic settlement |
 | `service/src/{artists,portfolio,audit}.rs` | Social state, full-ledger valuation, receipt chains |
 | `service/migrations/` | Ordered SQLite migrations applied by `AppState::open` |
 | `engine/` | Separate Anchor workspace; pure curve source is also compiled by the service |

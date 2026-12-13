@@ -2,6 +2,7 @@
 //! This journal provides no consensus, proof of ownership, or protection against a
 //! database owner rewriting the entire history before anybody retains a checkpoint.
 use crate::{TRADE_COLUMNS, Trade};
+use axum::{Router, routing::get};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -13,6 +14,10 @@ use std::{
 pub type AuditResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 pub const PAGE_SIZE: u64 = 500;
 const MAX_PAGE_BYTES: u64 = 2 * 1024 * 1024;
+
+pub(crate) fn routes() -> Router<crate::AppState> {
+    Router::new().route("/api/v1/audit", get(export))
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
