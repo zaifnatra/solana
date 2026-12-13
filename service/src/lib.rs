@@ -26,6 +26,7 @@ use metrics::{Admission, Metrics, OrderOutcome};
 #[path = "../../engine/programs/sol_proj/src/curve.rs"]
 #[rustfmt::skip]
 pub mod curve;
+mod accounts;
 mod artists;
 pub mod audit;
 pub mod metrics;
@@ -183,8 +184,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/feed", get(artists::feed))
         .route("/api/v1/markets", get(markets))
-        .route("/api/v1/sessions", post(create_session))
-        .route("/api/v1/account", get(account))
+        .merge(accounts::routes())
         .route("/api/v1/quotes", post(quote))
         .route("/api/v1/orders", post(order).get(orders))
         .route("/api/v1/audit", get(audit::export))
