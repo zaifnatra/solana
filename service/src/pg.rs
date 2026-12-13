@@ -27,7 +27,9 @@ pub struct PgPool {
 impl PgPool {
     pub fn get(&self) -> Result<PgConnection, r2d2::Error> {
         let started = Instant::now();
-        let result = self.connections.get();
+        // Requests must fail promptly under saturation even though opening the
+        // initial pool is allowed a longer wait for connection establishment.
+        let result = self.connections.get_timeout(Duration::from_secs(1));
         self.metrics
             .record_db_pool_wait(started.elapsed().as_secs_f64());
         result
@@ -91,7 +93,9 @@ pub fn connect(
     let connections = Pool::builder()
         .max_size(pool_size)
         .min_idle(Some(1))
-        .connection_timeout(Duration::from_secs(1))
+        // r2d2 also uses this timeout while building its first idle connection.
+        // Cold startup can take longer than the request checkout budget.
+        .connection_timeout(Duration::from_secs(30))
         .build(manager)?;
     let metrics = Metrics::default();
     metrics.enable_database();

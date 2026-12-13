@@ -43,6 +43,11 @@ followed by `cargo run --locked --bin mtl-service`. These credentials and plaint
 exception are only for the loopback development server. The ordinary dev Compose
 API still uses its separate SQLite volume.
 
+Initial PostgreSQL pool creation waits up to 30 seconds for a connection, including
+TLS negotiation. Once initialized, each pool checkout waits at most one second;
+pool saturation still returns promptly instead of holding requests for startup's
+longer deadline.
+
 Startup and `mtl-audit check-db` verify PostgreSQL receipts and audit entries in a
 single repeatable-read, read-only snapshot. Trades committed during verification
 cannot make the counts disagree. Mutations retry the complete transaction on
