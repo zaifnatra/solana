@@ -9,12 +9,20 @@ cutover. This tooling does not provision cloud resources or run on installation.
 Use the private database hostname recorded by the owner in #42. Keep the provider
 administrator credentials with the operator. In a dedicated MTL database:
 
+Use `PGSSLMODE=verify-full` and `PGSSLROOTCERT` pointing to the provider CA for
+every operator connection below. Supply administrator passwords interactively or
+through a private mode-0600 pgpass file, never in a command-line connection URL.
+
 1. Run `roles.sql` as the provider administrator with `psql -X -v ON_ERROR_STOP=1`.
    It creates the owner, application, audit and monitoring roles without passwords.
    Set each password with interactive `\password ROLE`, never a shell argument.
    Existing roles must not have inherited privileged memberships. Inspect them
    with `\du` before applying this file; it does not remove unrelated memberships.
-2. Run the matching `mtl-migrate` as `mtl_owner`, then `grants.sql` as `mtl_owner`.
+2. Initialize a disposable trial database with the matching `mtl-migrate` as
+   `mtl_owner`, then apply `grants.sql` as `mtl_owner`. For a production SQLite
+   import, leave the target schema empty: phase 5's importer creates its baseline
+   and copies data in one transaction. Run that importer instead of `mtl-migrate`,
+   then apply `grants.sql`. Never erase a seeded or populated target to force import.
    Apply `grants.sql` after future schema migrations as well. The application can
    read schema metadata but cannot change it, create tables, rewrite receipts or
    delete audit/outbox history. The audit role can read tables and sequences only.
