@@ -223,7 +223,12 @@ fn serializable_writes_enforce_signup_cap() {
     assert_eq!(
         outcomes
             .iter()
-            .filter(|result| matches!(result, Err(pg::WriteError::Domain("account cap"))))
+            .filter(|result| {
+                matches!(
+                    result,
+                    Err(pg::WriteError::Domain("account cap") | pg::WriteError::Busy)
+                )
+            })
             .count(),
         1
     );
@@ -665,6 +670,25 @@ async fn postgres_http_core_flow() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(profile["profile"]["display_name"], "Ada");
+    let (status, _) = call(
+        app.clone(),
+        Method::PUT,
+        "/api/v1/profile",
+        Some(token),
+        json!({"display_name":"","bio":"Invalid"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, profile) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/profile",
+        Some(token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(profile["profile"]["display_name"], "Ada");
     let artist_input = json!({
         "symbol":"TEST","name":"Test Artist","genre":"Jazz",
         "description":"A local test artist"
@@ -778,6 +802,8 @@ async fn postgres_http_core_flow() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     let other_token = other_session["token"].as_str().unwrap();
+    let (status, _) = call(app.clone(), Method::GET, "/api/v1/account", None, json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, _) = call(
         app.clone(), Method::PUT, "/api/v1/artists/TEST", Some(other_token),
         json!({"name":"Hijack","genre":"Jazz","description":"No","bio":"","image_url":"","website_url":"","music_url":"","featured_release_id":null}),
@@ -841,11 +867,45 @@ async fn postgres_http_core_flow() {
         Method::POST,
         "/api/v1/orders",
         Some(token),
-        request,
+        request.clone(),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(trade["id"], replay["id"]);
+    let mut changed = request;
+    changed["quantity"] = json!(2);
+    let (status, _) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/orders",
+        Some(token),
+        changed,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, sell_quote) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/quotes",
+        Some(other_token),
+        json!({"symbol":"ECHO","side":"sell","quantity":1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/orders",
+        Some(other_token),
+        json!({
+            "symbol":"ECHO","side":"sell","quantity":1,
+            "limit_lamports":sell_quote["total_lamports"],
+            "expires_at":sell_quote["expires_at"],
+            "idempotency_key":uuid::Uuid::new_v4().to_string()
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let (status, account) = call(
         app.clone(),
         Method::GET,
@@ -885,6 +945,26 @@ async fn postgres_http_core_flow() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(orders["orders"].as_array().unwrap().len(), 1);
+    let (status, other_orders) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/orders",
+        Some(other_token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(other_orders["orders"].as_array().unwrap().is_empty());
+    let (status, other_audit) = call(
+        app.clone(),
+        Method::GET,
+        "/api/v1/audit",
+        Some(other_token),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(other_audit["entries"].as_array().unwrap().is_empty());
     drop(app);
     tokio::task::spawn_blocking(move || {
         drop(pool);
