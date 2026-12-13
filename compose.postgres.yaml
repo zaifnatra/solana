@@ -1,0 +1,34 @@
+# OPT-IN PREPARATION: see docs/POSTGRES_CUTOVER.md; never deploy before its gates pass.
+# Docker Compose >= 2.24.4 is required for !override.
+# Apply after compose.production.yaml. The default SQLite deployment is unchanged.
+services:
+  mtl:
+    environment:
+      MTL_DATABASE_URL: "${MTL_DATABASE_URL:?Set the private PostgreSQL URL with sslmode=require}"
+      MTL_DATABASE_CA_FILE: /run/mtl/database-ca.crt
+      MTL_DATABASE_POOL_SIZE: "${MTL_DATABASE_POOL_SIZE:?Set the reviewed pool size (1-16)}"
+      MTL_ALLOW_INSECURE_LOCAL_DB: "0"
+      MTL_METRICS_BIND: "0.0.0.0:9464"
+    # Detach the SQLite volume from this service, without deleting the volume.
+    volumes: !override
+      - type: bind
+        source: "${MTL_DATABASE_CA_HOST_FILE:?Set the absolute provider CA file path}"
+        target: /run/mtl/database-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      backend:
+      database:
+        ipv4_address: 172.30.252.10
+networks:
+  database:
+    driver: bridge
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: mtl-database
+    ipam:
+      config:
+        - subnet: 172.30.252.0/24
+# The base file's mtl-data volume remains declared and must be retained 30 days.
+# This bridge permits egress. Install/test the documented host firewall BEFORE use.
