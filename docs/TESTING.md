@@ -78,6 +78,17 @@ for the first URL and an uncovered hostname in the second. It verifies that the
 valid connection succeeds and the hostname mismatch fails; ordinary plaintext
 CI database tests do not exercise this check.
 
+## PostgreSQL recovery tooling
+
+The root deployment unit tests include upload failure, manifest/checksum, restore
+isolation and metric-state cases. With PostgreSQL binaries plus the matching
+`mtl-service` and `mtl-audit` on `PATH`, run
+`python3 deploy/database/verify_local.py`. It creates and removes two temporary
+local clusters, exercises role restrictions, writes a real trade and verifies a
+dump/restore. The object store is a local adapter: this does not prove R2 access,
+production TLS, container limits or provider PITR. See the
+[recovery runbook](../deploy/database/README.md) for live acceptance.
+
 ## Browser/API integration: disposable state only
 
 `web/scripts/browser-smoke.mjs` creates accounts, trades, artist markets, follows

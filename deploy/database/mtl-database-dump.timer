@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly MTL PostgreSQL dump to R2
+[Timer]
+OnCalendar=*-*-* 03:00:00 UTC
+Persistent=true
+RandomizedDelaySec=5m
+Unit=mtl-database@dump.service
+[Install]
+WantedBy=timers.target

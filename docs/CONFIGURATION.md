@@ -69,6 +69,18 @@ are omitted rather than reported as zero. `/readyz` continues to report database
 availability separately. Database metric labels never contain tokens, account IDs,
 connection strings or user-supplied symbols.
 
+## PostgreSQL recovery jobs
+
+For the opt-in backup/exporter stack, see
+[database.env.example](../deploy/database/database.env.example) and its
+[runbook](../deploy/database/README.md). `MTL_PGHOST`, `MTL_PGPORT`, and
+`MTL_PGDATABASE` identify the private endpoint; CA, pgpass, monitor password and
+R2 credentials are mounted files. `MTL_R2_ENDPOINT`, `MTL_R2_BUCKET`,
+`MTL_BACKUP_PREFIX`, and `MTL_BACKUP_MAX_BYTES` control the independent backup.
+`MTL_POSTGRES_MONITORING_ENABLED=1` is set only by the database Compose override.
+Job-internal `MTL_BACKUP_STATE_DIR` and `MTL_BACKUP_WORK_DIR` default to `/state`
+and `/work`; normal operators should use the supplied volumes and defaults.
+
 ## Vite development and browser build
 
 Source: `web/vite.config.js`, `web/src/main.jsx`, `web/src/devnet/config.js`.

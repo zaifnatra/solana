@@ -1,0 +1,15 @@
+[Unit]
+Description=MTL PostgreSQL %i job
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/mtl
+ExecStart=/usr/bin/docker compose --env-file /etc/mtl/production.env -f compose.production.yaml -f compose.monitoring-agents.yaml -f deploy/database/compose.yaml run --rm --no-deps backup %i
+TimeoutStartSec=2h
+# The container's own memory and CPU limits apply. No Docker socket is mounted.
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -141,3 +141,86 @@ tests:
             exp_annotations:
               summary: Always firing, to prove the alert pipeline works.
               runbook: deploy/monitoring/README.md#watchdog
+
+  - name: database monitoring is opt-in
+    interval: 1m
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: DatabaseUnavailable
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: DatabaseDumpStale
+        exp_alerts: []
+
+  - name: enabled monitoring detects a missing database exporter
+    interval: 1m
+    input_series:
+      - series: 'mtl_database_monitoring_enabled{host="app"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DatabaseUnavailable
+        exp_alerts:
+          - exp_labels: {host: app, severity: critical}
+            exp_annotations:
+              summary: PostgreSQL is unreachable or its exporter is missing.
+              runbook: deploy/database/README.md#alerts
+
+  - name: database unreachable and connection pressure
+    interval: 1m
+    input_series:
+      - series: 'pg_up{job="postgres",host="app"}'
+        values: '0x20'
+      - series: 'mtl_pg_connections{job="postgres",host="app"}'
+        values: '20x20'
+      - series: 'mtl_pg_connection_limit{job="postgres",host="app"}'
+        values: '22x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DatabaseUnavailable
+        exp_alerts:
+          - exp_labels: {host: app, severity: critical}
+            exp_annotations:
+              summary: PostgreSQL is unreachable or its exporter is missing.
+              runbook: deploy/database/README.md#alerts
+      - eval_time: 11m
+        alertname: DatabaseConnectionsHigh
+        exp_alerts:
+          - exp_labels: {host: app, job: postgres, severity: warning}
+            exp_annotations:
+              summary: PostgreSQL client connections exceed 80 percent of capacity.
+              runbook: deploy/database/README.md#alerts
+
+  - name: no initial backup and failed restore trigger alerts
+    interval: 1m
+    input_series:
+      - series: 'mtl_database_job_last_success{job_type="dump",host="app"}'
+        values: '0x50'
+      - series: 'mtl_database_job_last_success{job_type="restore",host="app"}'
+        values: '0x50'
+      - series: 'mtl_database_job_last_attempt{job_type="restore",host="app"}'
+        values: '1x50'
+      - series: 'mtl_database_job_success{job_type="restore",host="app"}'
+        values: '0x50'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: DatabaseDumpStale
+        exp_alerts:
+          - exp_labels: {host: app, job_type: dump, severity: critical}
+            exp_annotations:
+              summary: No successful PostgreSQL dump in 26 hours.
+              runbook: deploy/database/README.md#alerts
+      - eval_time: 6m
+        alertname: DatabaseRestoreStale
+        exp_alerts:
+          - exp_labels: {host: app, job_type: restore, severity: critical}
+            exp_annotations:
+              summary: No successful PostgreSQL restore test in 8 days.
+              runbook: deploy/database/README.md#alerts
+      - eval_time: 40m
+        alertname: DatabaseJobFailed
+        exp_alerts:
+          - exp_labels: {host: app, job_type: restore, severity: critical}
+            exp_annotations:
+              summary: A PostgreSQL backup or restore job failed or did not finish.
+              runbook: deploy/database/README.md#alerts

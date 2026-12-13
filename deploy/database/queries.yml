@@ -1,0 +1,13 @@
+mtl_pg:
+  query: |
+    SELECT (SELECT COALESCE(sum(numbackends),0) FROM pg_stat_database) AS connections,
+           current_setting('max_connections')::bigint
+             - current_setting('superuser_reserved_connections')::bigint
+             - current_setting('reserved_connections')::bigint AS connection_limit
+  metrics:
+    - connections:
+        usage: GAUGE
+        description: Current client connections across the PostgreSQL cluster.
+    - connection_limit:
+        usage: GAUGE
+        description: Connections available to ordinary roles; confirm any lower provider limit separately.
