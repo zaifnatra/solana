@@ -140,3 +140,34 @@ prometheus.scrape "blackbox" {
   scrape_interval = "60s"
   forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
 }
+
+// Opt-in phase 4 targets. Disabled unless deploy/database/compose.yaml is used;
+// installing this config alone does not enable database alerts or network calls.
+prometheus.scrape "postgres" {
+  targets         = sys.env("MTL_POSTGRES_MONITORING_ENABLED") == "1" ? [{"__address__" = "postgres-exporter:9187", "host" = "app"}] : []
+  job_name        = "postgres"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.postgres.receiver]
+}
+
+prometheus.relabel "postgres" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|pg_up|mtl_pg_connections|mtl_pg_connection_limit"
+    action        = "keep"
+  }
+
+  rule {
+    regex  = "__name__|instance|job|host"
+    action = "labelkeep"
+  }
+}
+
+prometheus.scrape "database_jobs" {
+  targets         = sys.env("MTL_POSTGRES_MONITORING_ENABLED") == "1" ? [{"__address__" = "database-job-metrics:9407", "host" = "app"}] : []
+  job_name        = "database-jobs"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly isolated MTL PostgreSQL restore verification
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00 UTC
+Persistent=true
+RandomizedDelaySec=5m
+Unit=mtl-database@restore.service
+[Install]
+WantedBy=timers.target

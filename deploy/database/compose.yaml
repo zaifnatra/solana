@@ -1,0 +1,93 @@
+# Use after the production and monitoring files, from the repository root.
+# This override does not change the application's storage or start scheduled jobs.
+services:
+  backup:
+    profiles: [database-jobs]
+    build:
+      context: .
+      dockerfile: deploy/database/Dockerfile
+      args:
+        MTL_IMAGE: "${MTL_IMAGE:?Use the tested application image digest}"
+    image: mtl-postgres-backup:local
+    command: [dump]
+    environment:
+      PGHOST: "${MTL_PGHOST:?Set the private database hostname}"
+      PGPORT: "${MTL_PGPORT:-25060}"
+      PGDATABASE: "${MTL_PGDATABASE:-mtl}"
+      PGUSER: mtl_audit
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/secrets/database_ca
+      MTL_PGPASS_FILE: /run/secrets/database_pgpass
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/r2_credentials
+      MTL_R2_ENDPOINT: "${MTL_R2_ENDPOINT:?Set the HTTPS R2 endpoint}"
+      MTL_R2_BUCKET: "${MTL_R2_BUCKET:-mtl-backups}"
+      MTL_BACKUP_PREFIX: "${MTL_BACKUP_PREFIX:-postgres/v1}"
+      MTL_BACKUP_MAX_BYTES: "${MTL_BACKUP_MAX_BYTES:-10737418240}"
+    secrets: [database_ca, database_pgpass, r2_credentials]
+    volumes:
+      - database-job-state:/state
+      - database-job-work:/work
+    networks: [database-jobs-egress]
+    read_only: true
+    tmpfs: [/tmp:size=16m,noexec,nosuid]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 96
+
+  database-job-metrics:
+    image: mtl-postgres-backup:local
+    command: [serve]
+    volumes: [database-job-state:/state:ro]
+    networks: [monitoring]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 32m
+    cpus: 0.1
+    pids_limit: 32
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    environment:
+      DATA_SOURCE_USER: mtl_monitor
+    command:
+      - --config.file=
+      - --datasource.uri=${MTL_PGHOST:?Set the private database hostname}:${MTL_PGPORT:-25060}/${MTL_PGDATABASE:-mtl}?sslmode=verify-full&sslrootcert=/run/secrets/database_ca
+      - --datasource.pass-file=/run/secrets/database_monitor_password
+      - --disable-default-metrics
+      - --extend.query-path=/etc/postgres-exporter/queries.yml
+      - --web.max-requests=1
+      - --web.disable-exporter-metrics
+    secrets: [database_ca, database_monitor_password]
+    volumes:
+      - ./deploy/database/queries.yml:/etc/postgres-exporter/queries.yml:ro
+    networks: [monitoring, database-jobs-egress]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    cpus: 0.1
+    pids_limit: 32
+
+  alloy:
+    environment:
+      MTL_POSTGRES_MONITORING_ENABLED: "1"
+
+secrets:
+  database_ca:
+    file: ${MTL_DATABASE_CA_FILE:-/etc/mtl/database/ca.crt}
+  database_pgpass:
+    file: ${MTL_DATABASE_PGPASS_FILE:-/etc/mtl/database/pgpass}
+  database_monitor_password:
+    file: ${MTL_DATABASE_MONITOR_PASSWORD_FILE:-/etc/mtl/database/monitor_password}
+  r2_credentials:
+    file: ${MTL_R2_CREDENTIALS_FILE:-/etc/mtl/database/r2_credentials}
+volumes:
+  database-job-state:
+  database-job-work:
+networks:
+  database-jobs-egress:

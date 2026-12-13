@@ -247,6 +247,19 @@ storage and execution design. After a backup, commands such as `down -v`, destru
 volume pruning, or removing the Droplet can still erase live state; they are not
 part of these upgrade commands.
 
+## PostgreSQL recovery preparation
+
+The opt-in [PostgreSQL recovery runbook](../deploy/database/README.md) covers
+owner/application/audit roles, nightly R2 dumps, weekly disposable restore checks,
+private metrics and a quarterly PITR drill. Its Compose override does not switch
+application storage. Complete the live R2 restore and timed provider PITR drill
+before the import rehearsal and cutover. Live activation still requires the
+production domain and operator setup recorded in issue #42.
+
+The five-minute RPO relies on verified provider PITR, while independent nightly
+dumps cover loss of provider backups. Record actual retention, restore duration
+and pass/fail evidence in #46; a local test is not production recovery evidence.
+
 ## Validation status
 
 The deployment scripts include local unit tests and CI runs configuration validation,

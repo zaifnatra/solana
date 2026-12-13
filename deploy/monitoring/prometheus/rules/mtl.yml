@@ -1,6 +1,6 @@
 # Alert rules from docs/POSTGRES_MONITORING_PLAN.md section 7, evaluated in Grafana
-# Cloud (uploaded by ../../sync_grafana_cloud.py). Database, dump and restore-test
-# alerts arrive with phase 4 (#46).
+# Cloud (uploaded by ../../sync_grafana_cloud.py). Database alerts are enabled by
+# the opt-in phase 4 metrics target; SQLite-only deployments do not emit it.
 # severity: critical -> chat + email, repeat 4h; warning -> chat, repeat 24h;
 # watchdog -> external heartbeat only. Routing is in ../../alertmanager/.
 # Annotations are static so `promtool test rules` can match them exactly.
@@ -99,6 +99,60 @@ groups:
         annotations:
           summary: A filesystem is more than 90% full.
           runbook: deploy/monitoring/README.md#disk-filling-or-full
+
+  - name: database
+    rules:
+      - alert: DatabaseJobMetricsMissing
+        expr: up{job="database-jobs"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: PostgreSQL backup and restore metrics are unreachable.
+          runbook: deploy/database/README.md#alerts
+
+      - alert: DatabaseUnavailable
+        expr: |
+          max by (host) (pg_up{job="postgres"}) == 0
+          or max by (host) (up{job="postgres"}) == 0
+          or (max by (host) (mtl_database_monitoring_enabled) == 1
+              unless on (host) max by (host) (pg_up{job="postgres"}))
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: PostgreSQL is unreachable or its exporter is missing.
+          runbook: deploy/database/README.md#alerts
+
+      - alert: DatabaseConnectionsHigh
+        expr: mtl_pg_connections / mtl_pg_connection_limit > 0.8
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: PostgreSQL client connections exceed 80 percent of capacity.
+          runbook: deploy/database/README.md#alerts
+
+      - alert: DatabaseDumpStale
+        expr: time() - mtl_database_job_last_success{job_type="dump"} > 26 * 3600 or mtl_database_job_last_success{job_type="dump"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: No successful PostgreSQL dump in 26 hours.
+          runbook: deploy/database/README.md#alerts
+
+      - alert: DatabaseRestoreStale
+        expr: time() - mtl_database_job_last_success{job_type="restore"} > 8 * 86400 or mtl_database_job_last_success{job_type="restore"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: No successful PostgreSQL restore test in 8 days.
+          runbook: deploy/database/README.md#alerts
+
+      - alert: DatabaseJobFailed
+        expr: mtl_database_job_success == 0 and mtl_database_job_last_attempt > 0
+        for: 35m
+        labels: {severity: critical}
+        annotations:
+          summary: A PostgreSQL backup or restore job failed or did not finish.
+          runbook: deploy/database/README.md#alerts
 
   - name: meta
     rules:

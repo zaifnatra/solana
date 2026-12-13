@@ -210,3 +210,12 @@ This one isn't a problem: it always fires so that the heartbeat keeps arriving. 
 healthchecks.io emails, the alert pipeline itself is broken. Check:
 - that a silence or a sync didn't remove the heartbeat route;
 - [Grafana Cloud's status page](https://status.grafana.com/).
+
+## PostgreSQL recovery monitoring
+
+The [database recovery override](../database/README.md) adds private PostgreSQL
+and backup-job targets to Alloy. Targets remain empty unless that override sets
+`MTL_POSTGRES_MONITORING_ENABLED=1`; existing SQLite deployments are unaffected.
+Its alert rules ship in the same `mtl.yml` and are synced with the existing command.
+Run the first dump and restore before activation, then test the database alerts and
+job-metric failure alert. No exporter or backup-metric port is published on the host.
