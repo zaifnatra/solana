@@ -4,7 +4,7 @@
 
 use mtl_service::pg;
 use postgres::{Config, NoTls};
-use std::str::FromStr;
+use std::{path::Path, str::FromStr};
 
 #[test]
 fn postgres_baseline_is_atomic_and_reentrant() {
@@ -60,7 +60,7 @@ fn postgres_baseline_is_atomic_and_reentrant() {
     }
     drop(pool);
     admin
-        .batch_execute(&format!("DROP DATABASE {name}"))
+        .batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
         .unwrap();
 }
 
@@ -71,4 +71,18 @@ fn plaintext_requires_explicit_local_test() {
     assert!(pg::connect("host=example.com sslmode=disable", None, 1, true).is_err());
     assert!(pg::connect("host=example.com sslmode=prefer", None, 1, false).is_err());
     assert!(pg::connect("host=example.com sslmode=require", None, 1, false).is_err());
+}
+
+#[test]
+fn tls_requires_a_valid_ca_and_matching_hostname() {
+    let (Ok(url), Ok(ca_file), Ok(wrong_host_url)) = (
+        std::env::var("MTL_TEST_TLS_DATABASE_URL"),
+        std::env::var("MTL_TEST_TLS_CA_FILE"),
+        std::env::var("MTL_TEST_TLS_WRONG_HOST_URL"),
+    ) else {
+        return;
+    };
+    pg::connect(&url, Some(Path::new(&ca_file)), 1, false)
+        .unwrap_or_else(|error| panic!("valid TLS connection failed: {error:?}"));
+    assert!(pg::connect(&wrong_host_url, Some(Path::new(&ca_file)), 1, false).is_err());
 }
