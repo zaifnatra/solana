@@ -31,7 +31,7 @@ class ComposeTests(unittest.TestCase):
         return subprocess.run(args + ['config', '--format', 'json'], cwd=ROOT,
                               env=env or self.env, capture_output=True, text=True, check=False)
 
-    def test_postgres_detaches_but_retains_sqlite_and_keeps_metrics_private(self):
+    def test_postgres_detaches_sqlite_and_keeps_metrics_private(self):
         result = self.render('compose.postgres.yaml')
         self.assertEqual(0, result.returncode, result.stderr)
         config = json.loads(result.stdout)
@@ -39,7 +39,8 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual(['/run/mtl/database-ca.crt'], [mount['target'] for mount in mtl['volumes']])
         self.assertTrue(mtl['volumes'][0]['read_only'])
         self.assertFalse(mtl['volumes'][0].get('bind', {}).get('create_host_path', False))
-        self.assertIn('mtl-data', config['volumes'])
+        # Compose omits unused volumes from normalized output; the base
+        # configuration still declares the retained volume (checked below).
         self.assertEqual({'backend', 'database'}, set(mtl['networks']))
         self.assertTrue(config['networks']['backend']['internal'])
         self.assertFalse(config['networks']['database'].get('internal', False))
@@ -54,6 +55,7 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         config = json.loads(result.stdout)
         self.assertEqual('/data', config['services']['mtl']['volumes'][0]['target'])
+        self.assertEqual('mtl-production-data', config['volumes']['mtl-data']['name'])
         self.assertNotIn('MTL_DATABASE_URL', config['services']['mtl']['environment'])
         self.assertNotIn('database', config['networks'])
 

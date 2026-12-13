@@ -12,7 +12,9 @@ here authorizes a production change; the operator must approve the recorded wind
 - [compose.postgres.yaml](../compose.postgres.yaml) is an **opt-in** overlay for
   [production Compose](../compose.production.yaml). Default SQLite deployment stays
   unchanged. Only the PostgreSQL service loses its `/data` mount; the named SQLite
-  volume remains declared and retained. Never use `down -v` or volume pruning.
+  volume remains declared in the base file and retained on disk. Compose may omit
+  this unused volume from normalized overlay output; that does not delete it.
+  Never use `down -v` or volume pruning.
 - [Maintenance overlay](../deploy/cutover/compose.maintenance.yaml) serves a static
   Caddy 503 and independently rejects every gateway method except GET/HEAD. It
   applies to either backend and preserves Caddy certificate storage.
@@ -46,7 +48,7 @@ The gate requires every section, rejects unknown/duplicate JSON keys, and checks
 
 | Evidence | Required result and binding | Freshness/budget |
 | --- | --- | --- |
-| `candidate`, `build` | Full commit, immutable image digest, separately built importer SHA-256; build report proves both artifacts came from that commit | Build ≤30 days |
+| `candidate`, `build` | Full commit, immutable image digest, packaged importer SHA-256; build report proves both artifacts came from that commit | Build ≤30 days |
 | `network` | Same cluster/private host/IP/port; provider CA digest; private DNS, TLS hostname, trusted sources, egress allowlist, host isolation, unpublished metrics verified | ≤24 hours |
 | `backup` | Successful independent dump from the candidate cluster, dump SHA-256 | ≤36 hours |
 | `restore` | Restore **that same dump** into a disposable target, successful audit, elapsed recovery ≤4 hours | ≤7 days, after dump |
@@ -124,10 +126,11 @@ Verify the database allows only the intended Droplet trusted source and keeps
    Obtain the real hostname and approved 30-minute announcement. Keep working SSH
    and a second operator channel available; record who makes the go/no-go decision.
 2. Finish #47's rehearsal using a copy of a production backup. Bind the tested
-   importer and runtime image to the candidate commit. The existing runtime image
-   does **not** package `mtl-import-sqlite`; prepare a reviewed standalone binary
-   with `cargo build --locked --release --bin mtl-import-sqlite` on the target
-   platform, hash it, and record its provenance. Do not assume it exists in an image.
+   importer and runtime image to the candidate commit. The candidate must include
+   #47's `mtl-import-sqlite` packaging; older images may not contain it. Verify the
+   packaged binary's SHA-256 using that exact digest with a network-disabled
+   `--entrypoint sha256sum` utility invocation, and record build provenance. Do not
+   substitute a local binary or assume a different image contains the same importer.
 3. Pin the previous SQLite image by digest and retain its exact configuration,
    volume name, and last verified backup. Pin the candidate image separately in
    `/etc/mtl/postgres.env` along with the new values. Leave the previous production
@@ -179,10 +182,15 @@ Check the selected digests privately. Keep the same Compose project and volume n
    volume. Never delete journal files to force a read. Use a one-off utility
    container with network disabled, the copied source and output paths explicitly
    mounted, and no access to the live volume. Record actual elapsed time.
-4. With the app stopped, run the reviewed `mtl-import-sqlite SNAPSHOT.sqlite3` binary
-   using the private target URL as **mtl_owner**, provider CA environment and the
-   exact final snapshot. Supply secrets through the protected operator environment,
-   not command arguments/history. It must verify before committing. The destination
+4. With the app stopped, run the candidate image with
+   `--entrypoint mtl-import-sqlite` and the exact final snapshot as its argument.
+   Use a one-off container on the reviewed database network at reserved address
+   `172.30.252.11` (app remains at `.10`), read-only root filesystem, all capabilities
+   dropped, no-new-privileges, and read-only snapshot and provider-CA mounts. Supply
+   the **mtl_owner** private URL and CA container path via a protected `--env-file`,
+   not raw command arguments/history or the app's mtl_app credentials. The egress
+   policy covers this address too. Do not use `compose run` with the app's fixed IP.
+   It must verify before committing. The destination
    must be empty/unmigrated. A failure or unknown outcome is a no-go: inspect/audit
    that target; never erase it or blindly retry into it. Do not migrate first.
 5. Apply #46 `grants.sql` now that tables exist. Verify app DML-only, audit read-only,

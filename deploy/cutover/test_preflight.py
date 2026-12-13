@@ -98,6 +98,13 @@ class PreflightTests(unittest.TestCase):
                     self.assertTrue(self.errors())
                     self.bundle[section]['completed_at'] = old
 
+    def test_rehearsal_and_smoke_cannot_predate_candidate_build(self):
+        for section in ('import_rehearsal', 'smoke'):
+            original = self.bundle[section]['completed_at']
+            self.bundle[section]['completed_at'] = stamp(NOW - timedelta(hours=1))
+            self.assertTrue(self.errors())
+            self.bundle[section]['completed_at'] = original
+
     def test_baseline_requires_seven_days_and_current_coverage(self):
         self.bundle['monitoring']['started_at'] = stamp(NOW - timedelta(days=6))
         self.assertTrue(self.errors())
@@ -114,7 +121,7 @@ class PreflightTests(unittest.TestCase):
                    ('candidate', 'database_port', '25060'), ('candidate', 'image', 'mtl:latest'),
                    ('candidate', 'hostname', 'example.com'), ('candidate', 'hostname', None),
                    ('candidate', 'database_host', '10.0.0.1'), ('candidate', 'database_ipv4', '8.8.8.8'),
-                   ('candidate', 'database_ipv4', 123), ('candidate', 'database_ipv4', '127.0.0.1'),
+                   ('candidate', 'database_ipv4', 167772161), ('candidate', 'database_ipv4', '127.0.0.1'),
                    ('candidate', 'database_ipv4', '172.30.252.10'),
                    ('network', 'egress_allowlist_verified', False), ('network', 'host_access_blocked', False)]
         for section, field, value in changes:

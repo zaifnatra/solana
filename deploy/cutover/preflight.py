@@ -92,6 +92,8 @@ def validate(bundle, directory, now=None):
     require(matches(re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,127}\Z"), candidate["cluster_id"]),
             "candidate.cluster_id: nonsecret provider resource ID required")
     try:
+        if not isinstance(candidate["database_ipv4"], str):
+            raise ValueError("string address required")
         address = ipaddress.IPv4Address(candidate["database_ipv4"])
         require(any(address in subnet for subnet in PRIVATE),
                 "candidate.database_ipv4: RFC1918 private address required")
@@ -141,6 +143,9 @@ def validate(bundle, directory, now=None):
         for field in BINDING:
             require(bundle[section][field] == candidate[field],
                     f"{section}.{field}: does not match candidate")
+    for section in ("import_rehearsal", "smoke"):
+        if "build" in completed and section in completed:
+            require(completed[section] >= completed["build"], f"{section}: predates candidate build")
     for section in ("network", "backup", "restore", "pitr"):
         require(bundle[section]["cluster_id"] == candidate["cluster_id"],
                 f"{section}.cluster_id: does not match candidate")
