@@ -117,12 +117,13 @@ class PreflightTests(unittest.TestCase):
                    ('restore', 'audit_ok', 1), ('restore', 'dump_sha256', '0' * 64),
                    ('import_rehearsal', 'duration_seconds', 1201),
                    ('import_rehearsal', 'production_backup_copy', False),
-                   ('smoke', 'disposable_database', False), ('candidate', 'pool_size', True),
+                   ('smoke', 'disposable_database', False), ('candidate', 'pool_size', True), ('candidate', 'pool_size', 9),
                    ('candidate', 'database_port', '25060'), ('candidate', 'image', 'mtl:latest'),
                    ('candidate', 'hostname', 'example.com'), ('candidate', 'hostname', None),
                    ('candidate', 'database_host', '10.0.0.1'), ('candidate', 'database_ipv4', '8.8.8.8'),
                    ('candidate', 'database_ipv4', 167772161), ('candidate', 'database_ipv4', '127.0.0.1'),
                    ('candidate', 'database_ipv4', '172.30.252.10'),
+                   ('candidate', 'database_ipv4', '172.30.251.10'),
                    ('network', 'egress_allowlist_verified', False), ('network', 'host_access_blocked', False)]
         for section, field, value in changes:
             with self.subTest(section=section, field=field, value=value):
@@ -141,6 +142,20 @@ class PreflightTests(unittest.TestCase):
             self.bundle['maintenance'][field] = value
             self.assertTrue(self.errors())
             self.bundle['maintenance'][field] = old
+
+    def test_backup_budget_matches_twenty_six_hour_restore_limit(self):
+        self.bundle['backup']['completed_at'] = stamp(NOW - timedelta(hours=26))
+        self.assertEqual([], self.errors())
+        self.bundle['backup']['completed_at'] = stamp(NOW - timedelta(hours=26, seconds=1))
+        self.assertTrue(self.errors())
+
+    def test_window_reserves_rehearsal_time_and_ten_minutes(self):
+        self.bundle['maintenance']['starts_at'] = stamp(NOW - timedelta(minutes=15))
+        self.bundle['maintenance']['ends_at'] = stamp(NOW + timedelta(minutes=15))
+        self.assertEqual([], self.errors())
+        self.bundle['maintenance']['starts_at'] = stamp(NOW - timedelta(minutes=15, seconds=1))
+        self.bundle['maintenance']['ends_at'] = stamp(NOW + timedelta(minutes=15) - timedelta(seconds=1))
+        self.assertTrue(self.errors())
 
     def test_report_hash_missing_escape_symlink_and_size_are_blocked(self):
         record = self.bundle['build']['report']

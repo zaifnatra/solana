@@ -97,15 +97,16 @@ def validate(bundle, directory, now=None):
         address = ipaddress.IPv4Address(candidate["database_ipv4"])
         require(any(address in subnet for subnet in PRIVATE),
                 "candidate.database_ipv4: RFC1918 private address required")
-        require(address not in ipaddress.ip_network("172.30.252.0/24"),
-                "candidate.database_ipv4: overlaps app database bridge")
+        require(all(address not in ipaddress.ip_network(subnet)
+                    for subnet in ("172.30.251.0/24", "172.30.252.0/24")),
+                "candidate.database_ipv4: overlaps proxy or database bridge")
     except (ValueError, TypeError):
         errors.append("candidate.database_ipv4: IPv4 address required")
     require(number(candidate["database_port"], 1, 65535), "candidate.database_port: invalid port")
-    require(number(candidate["pool_size"], 1, 16), "candidate.pool_size: must be 1-16")
+    require(number(candidate["pool_size"], 1, 8), "candidate.pool_size: must be 1-8 (reviewed app role budget)")
 
     completed = {}
-    ages = {"build": 30 * 24, "network": 24, "backup": 36, "restore": 7 * 24,
+    ages = {"build": 30 * 24, "network": 24, "backup": 26, "restore": 7 * 24,
             "pitr": 90 * 24, "import_rehearsal": 7 * 24, "smoke": 24, "monitoring": 1}
     root = Path(directory).resolve()
     for section, hours in ages.items():
@@ -199,6 +200,9 @@ def validate(bundle, directory, now=None):
                 "maintenance: window expired or more than seven days away")
         require(announced <= min(now, start), "maintenance.announced_at: must already be announced")
         duration = rehearsal["duration_seconds"]
+        if number(duration, 1, 1200):
+            require(end - max(start, now) >= timedelta(seconds=duration + 600),
+                    "maintenance: insufficient remaining time for rehearsed import plus 10-minute reserve")
         require(number(duration, 1, 1200),
                 "import_rehearsal.duration_seconds: exceeds 20-minute import budget (10 minutes reserved)")
     except (ValueError, TypeError, OverflowError):

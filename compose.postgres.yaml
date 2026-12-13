@@ -3,10 +3,11 @@
 # Apply after compose.production.yaml. The default SQLite deployment is unchanged.
 services:
   mtl:
+    entrypoint: ["/bin/sh", "/run/mtl/start-postgres.sh"]
     environment:
       MTL_DATABASE_URL: "${MTL_DATABASE_URL:?Set the private PostgreSQL URL with sslmode=require}"
       MTL_DATABASE_CA_FILE: /run/mtl/database-ca.crt
-      MTL_DATABASE_POOL_SIZE: "${MTL_DATABASE_POOL_SIZE:?Set the reviewed pool size (1-16)}"
+      MTL_DATABASE_POOL_SIZE: "${MTL_DATABASE_POOL_SIZE:?Set the reviewed app pool size (1-8; preflight required)}"
       MTL_ALLOW_INSECURE_LOCAL_DB: "0"
       MTL_METRICS_BIND: "0.0.0.0:9464"
     # Detach the SQLite volume from this service, without deleting the volume.
@@ -14,6 +15,12 @@ services:
       - type: bind
         source: "${MTL_DATABASE_CA_HOST_FILE:?Set the absolute provider CA file path}"
         target: /run/mtl/database-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./deploy/cutover/start-postgres.sh
+        target: /run/mtl/start-postgres.sh
         read_only: true
         bind:
           create_host_path: false

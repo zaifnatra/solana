@@ -19,8 +19,10 @@ here authorizes a production change; the operator must approve the recorded wind
   Caddy 503 and independently rejects every gateway method except GET/HEAD. It
   applies to either backend and preserves Caddy certificate storage.
 - [Environment template](../deploy/cutover/postgres.env.example) forwards the private
-  URL, bounded pool size, CA mount, and private metrics listener explicitly. It
-  cannot enable insecure-local mode. Nothing publishes port 9464.
+  URL, reviewed pool size (1–8, matching #46's app-role connection budget), CA mount,
+  and private metrics listener explicitly. It
+  cannot enable insecure-local mode. A minimal opt-in entrypoint rejects pool sizes
+  outside 1–8 before starting the service. Nothing publishes port 9464.
 - [Preflight](../deploy/cutover/preflight.py) checks nonsecret evidence offline. It
   never reads credentials, contacts a server, provisions resources or deploys.
 
@@ -50,13 +52,13 @@ The gate requires every section, rejects unknown/duplicate JSON keys, and checks
 | --- | --- | --- |
 | `candidate`, `build` | Full commit, immutable image digest, packaged importer SHA-256; build report proves both artifacts came from that commit | Build ≤30 days |
 | `network` | Same cluster/private host/IP/port; provider CA digest; private DNS, TLS hostname, trusted sources, egress allowlist, host isolation, unpublished metrics verified | ≤24 hours |
-| `backup` | Successful independent dump from the candidate cluster, dump SHA-256 | ≤36 hours |
+| `backup` | Successful independent dump from the candidate cluster, dump SHA-256 | ≤26 hours |
 | `restore` | Restore **that same dump** into a disposable target, successful audit, elapsed recovery ≤4 hours | ≤7 days, after dump |
 | `pitr` | Provider PITR drill from candidate cluster into a disposable cluster, audit passes, demonstrated RPO ≤300 seconds and recovery ≤4 hours | ≤90 days |
 | `import_rehearsal` | Actual production SQLite backup copy, its SHA-256, same commit/image/importer, both audits pass | ≤7 days; import ≤20 minutes |
 | `smoke` | Browser tests pass against a separate disposable database using the same candidate artifacts | ≤24 hours |
 | `monitoring` | Same public hostname; uninterrupted seven-day baseline and successful alert drill | Baseline/report end ≤1 hour |
-| `maintenance` | Named operator, approved change record, already announced 30-minute UTC window | Not expired or more than seven days away |
+| `maintenance` | Named operator, approved change record, already announced 30-minute UTC window | Not expired or more than seven days away; import time plus 10 minutes remain |
 
 Use RFC3339 UTC timestamps ending in `Z`. Durations are integer seconds. Ten minutes
 of the window are reserved for the write barrier, final backup, validation, and the
@@ -66,7 +68,8 @@ does not, do not shorten checks to fit. Replan with the maintainer.
 A preflight pass means only that the evidence meets this contract. It does not
 inspect live settings or certify readiness. Re-run it immediately before the window
 and compare the actual image/commit/importer, CA digest, cluster, DNS, pool size,
-and firewall with the record. Any changed candidate invalidates its rehearsal and
+and firewall with the record. The evidence gate and container entrypoint enforce
+the same 1–8 pool budget; the actual setting must match the evidence. Any changed candidate invalidates its rehearsal and
 smoke evidence. A missing hostname or unmet #46/#47/#44 gate is a **no-go**.
 
 ## Private networking and TLS gate

@@ -36,7 +36,9 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         config = json.loads(result.stdout)
         mtl = config['services']['mtl']
-        self.assertEqual(['/run/mtl/database-ca.crt'], [mount['target'] for mount in mtl['volumes']])
+        self.assertEqual({'/run/mtl/database-ca.crt', '/run/mtl/start-postgres.sh'},
+                         {mount['target'] for mount in mtl['volumes']})
+        self.assertEqual(['/bin/sh', '/run/mtl/start-postgres.sh'], mtl['entrypoint'])
         self.assertTrue(mtl['volumes'][0]['read_only'])
         self.assertFalse(mtl['volumes'][0].get('bind', {}).get('create_host_path', False))
         # Compose omits unused volumes from normalized output; the base
