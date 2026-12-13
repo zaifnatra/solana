@@ -2,11 +2,18 @@
 //! pool in phase 3; the SQLite path remains active until that move is complete.
 
 use native_tls::{Certificate, TlsConnector};
-use postgres::{Config, config::SslMode};
+use postgres::{Config, IsolationLevel, Transaction, config::SslMode, error::SqlState};
 use postgres_native_tls::MakeTlsConnector;
 use r2d2::{Pool, PooledConnection};
 use r2d2_postgres::PostgresConnectionManager;
-use std::{error::Error, fs, path::Path, str::FromStr, time::Duration};
+use std::{
+    error::Error,
+    fs,
+    path::Path,
+    str::FromStr,
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 pub type PgPool = Pool<PostgresConnectionManager<MakeTlsConnector>>;
 pub type PgConnection = PooledConnection<PostgresConnectionManager<MakeTlsConnector>>;
@@ -73,4 +80,66 @@ pub fn migrate(pool: &PgPool) -> PgResult<()> {
     }
     tx.commit()?;
     Ok(())
+}
+
+#[derive(Debug)]
+pub enum WriteError<E> {
+    Database(postgres::Error),
+    Domain(E),
+    Busy,
+}
+
+impl<E> From<postgres::Error> for WriteError<E> {
+    fn from(error: postgres::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+fn retryable(error: &postgres::Error) -> bool {
+    matches!(
+        error.code(),
+        Some(code) if *code == SqlState::T_R_SERIALIZATION_FAILURE
+            || *code == SqlState::T_R_DEADLOCK_DETECTED
+    )
+}
+
+/// Rerun the complete write transaction on serialization failure or deadlock.
+/// The closure must have no effects outside PostgreSQL before commit. The return
+/// value includes the retry count so the HTTP layer can record it in metrics.
+pub fn serializable<T, E>(
+    pool: &PgPool,
+    mut work: impl FnMut(&mut Transaction<'_>) -> Result<T, WriteError<E>>,
+) -> Result<(T, u8), WriteError<E>> {
+    for retry in 0..3_u8 {
+        let mut connection = pool.get().map_err(|_| WriteError::Busy)?;
+        let mut tx = connection
+            .build_transaction()
+            .isolation_level(IsolationLevel::Serializable)
+            .start()?;
+        let result = work(&mut tx);
+        let outcome = match result {
+            Ok(value) => tx.commit().map(|()| value).map_err(WriteError::Database),
+            Err(error) => {
+                drop(tx);
+                Err(error)
+            }
+        };
+        drop(connection);
+        match outcome {
+            Ok(value) => return Ok((value, retry)),
+            Err(WriteError::Database(error)) if retryable(&error) => {
+                if retry == 2 {
+                    return Err(WriteError::Busy);
+                }
+                let nanos = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |time| time.subsec_nanos());
+                thread::sleep(Duration::from_millis(
+                    (1_u64 << retry) + u64::from(nanos % 4),
+                ));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(WriteError::Busy)
 }
