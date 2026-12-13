@@ -35,6 +35,14 @@ than this build. The service role must not have DDL privileges. Do not set the
 PostgreSQL variables in production Compose until the import and cutover rehearsal
 are complete.
 
+For an isolated local PostgreSQL trial, start the opt-in database with
+`docker compose -f compose.dev.yaml --profile postgres up -d postgres`. From
+`service/`, set `MTL_DATABASE_URL='host=127.0.0.1 port=55432 user=mtl_dev password=local-development-only dbname=mtl_dev sslmode=disable'`
+and `MTL_ALLOW_INSECURE_LOCAL_DB=1`, then run `cargo run --locked --bin mtl-migrate`
+followed by `cargo run --locked --bin mtl-service`. These credentials and plaintext
+exception are only for the loopback development server. The ordinary dev Compose
+API still uses its separate SQLite volume.
+
 ## Vite development and browser build
 
 Source: `web/vite.config.js`, `web/src/main.jsx`, `web/src/devnet/config.js`.
