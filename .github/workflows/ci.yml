@@ -241,6 +241,13 @@ jobs:
         working-directory: staging
         run: npm run e2e -- --trades 100
 
+      - name: Upload engine IDL
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-idl
+          path: engine/target/idl/sol_proj.json
+          if-no-files-found: error
+
       - name: Build staging UI
         working-directory: staging
         run: npm run build
@@ -248,3 +255,27 @@ jobs:
       - name: Validator log
         if: failure()
         run: tail -n 100 engine/.anchor/validator.log || true
+
+  devnet-idl:
+    runs-on: ubuntu-latest
+    needs: engine
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Download engine IDL
+        uses: actions/download-artifact@v4
+        with:
+          name: engine-idl
+          path: engine/target/idl
+      - run: npm ci
+      - name: Check devnet client against generated IDL
+        env:
+          MTL_ENGINE_IDL: ${{ github.workspace }}/engine/target/idl/sol_proj.json
+        run: npm run test:devnet:idl

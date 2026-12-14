@@ -14,6 +14,7 @@
     "format": "prettier --write src vite.config.js vite.profiles.ts",
     "format:check": "prettier --check src vite.config.js vite.profiles.ts",
     "test:devnet": "node --test tests/devnet.test.mjs",
+    "test:devnet:idl": "node --test tests/devnet-idl.test.mjs",
     "test:client": "node --test tests/client.test.mjs tests/pending.test.mjs",
     "test:profile": "node --test \"src/profile/**/*.test.ts\"",
     "build:profile-validators": "node src/profile/compile-validators.ts",
