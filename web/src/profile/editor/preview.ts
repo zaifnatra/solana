@@ -143,6 +143,7 @@ export function classifyDocDiff(prev: ProfileDoc | null, next: ProfileDoc): DocD
   }
 
   let alignChanged = false;
+  let styleKeyRemoved = false;
   for (let i = 0; i < prev.blocks.length; i += 1) {
     const a = prev.blocks[i]!;
     const b = next.blocks[i]!;
@@ -158,6 +159,14 @@ export function classifyDocDiff(prev: ProfileDoc | null, next: ProfileDoc): DocD
     if ((a.style?.align ?? 'start') !== (b.style?.align ?? 'start')) {
       alignChanged = true;
     }
+    if (a.style) {
+      const nextStyle = b.style ?? {};
+      for (const key of Object.keys(a.style)) {
+        if (!(key in nextStyle)) {
+          styleKeyRemoved = true;
+        }
+      }
+    }
   }
 
   const prevFonts = collectUsedFontIds(prev).join(',');
@@ -171,6 +180,7 @@ export function classifyDocDiff(prev: ProfileDoc | null, next: ProfileDoc): DocD
 
   if (
     alignChanged ||
+    styleKeyRemoved ||
     prevFonts !== nextFonts ||
     backgroundChanged ||
     patternColorsChanged ||

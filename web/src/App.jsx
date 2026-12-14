@@ -12,6 +12,7 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const FriendsPage = lazy(() => import('./pages/FriendsPage'));
 const MyTokensPage = lazy(() => import('./pages/MyTokensPage'));
 const ArtistPage = lazy(() => import('./pages/ArtistPage'));
+const ProfileEditorPage = lazy(() => import('./profile/editor/ProfileEditorPage'));
 const DevnetRoute = lazy(() =>
   Promise.all([import('./components/WalletProviders'), import('./pages/DevnetPage')]).then(
     ([walletModule, pageModule]) => {
@@ -65,6 +66,7 @@ function AppRoutes() {
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/friends" element={<FriendsPage />} />
         <Route path="/my-tokens" element={<MyTokensPage />} />
+        <Route path="/edit" element={<ProfileEditorPage />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </Suspense>

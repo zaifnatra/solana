@@ -510,6 +510,17 @@ test('preview diff classifies theme variable changes for in-place updates and bu
   ]);
   assert.equal(classifyDocDiff(baseDoc, themeTweak.present.doc), 'theme-vars');
 
+  // Removing a block style override -> 'theme-css' so stale base rules are cleared without re-rendering DOM.
+  const bioId = baseDoc.blocks.find((b) => b.type === 'bio')!.id;
+  const withOverride = applyAll(initial, [
+    { type: 'SET_BLOCK_STYLE', blockId: bioId, style: { surface: '#222436' } },
+  ]);
+  assert.equal(classifyDocDiff(baseDoc, withOverride.present.doc), 'theme-vars');
+  const afterReset = applyAll(withOverride, [
+    { type: 'RESET_BLOCK_STYLE_KEY', blockId: bioId, key: 'surface' },
+  ]);
+  assert.equal(classifyDocDiff(withOverride.present.doc, afterReset.present.doc), 'theme-css');
+
   // Font or background change -> 'theme-css' (CSS update without replacing block DOM).
   const fontTweak = applyAll(initial, [
     { type: 'UPDATE_THEME', patch: { font: { heading: 'syne' } } },
