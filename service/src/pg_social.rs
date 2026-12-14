@@ -9,7 +9,7 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State, rejection::QueryRejection},
     http::{HeaderMap, StatusCode},
     routing::get,
 };
@@ -114,21 +114,95 @@ fn profile_response(db: &mut impl GenericClient, id: &str) -> PgResult<Json<Valu
     Ok(Json(json!({"profile":profile,"artist":owned})))
 }
 
-async fn list(State(state): State<PgAppState>, headers: HeaderMap) -> crate::Result<Json<Value>> {
+fn paged_artist_row(row: &Row) -> PgResult<(Artist, u64)> {
+    Ok((artist_row(row)?, amount(row, 16)?))
+}
+
+async fn list(
+    State(state): State<PgAppState>,
+    headers: HeaderMap,
+    query: Result<Query<artists::ArtistListQuery>, QueryRejection>,
+) -> crate::Result<Json<Value>> {
     let hash = artists::optional_hash(&headers)?;
+    let page = artists::parse_list_params(query)?;
+    let fetch_limit = page.fetch_limit()?;
     state
         .run(move |pool| {
             let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
             let id = viewer(&mut *db, hash).map_err(api_error)?;
-            let rows = db
-                .query(&format!("{ARTIST_SELECT}{}", artists::ARTIST_ORDER), &[&id])
-                .map_err(pg_error)?;
-            let artists = rows
+            let rank = artists::ARTIST_SORT_RANK;
+            let rows = match &page.cursor {
+                None => db
+                    .query(
+                        &format!(
+                            "WITH page AS (\
+                                SELECT a.symbol, a.created_at, {rank} AS sort_rank \
+                                FROM artists a \
+                                ORDER BY sort_rank ASC, a.created_at DESC, a.symbol ASC \
+                                LIMIT $2\
+                            ) \
+                            SELECT a.symbol,m.name,a.username,m.genre,a.description,a.bio,a.image_url,a.website_url,a.music_url,a.is_demo,m.supply,m.reserve,\
+                                (SELECT COUNT(*) FROM follows f WHERE f.symbol=a.symbol),\
+                                EXISTS(SELECT 1 FROM follows f WHERE f.symbol=a.symbol AND f.account_id=$1),\
+                                a.owner_id,a.featured_release_id,a.created_at \
+                            FROM page \
+                            JOIN artists a USING(symbol) \
+                            JOIN markets m USING(symbol) \
+                            ORDER BY page.sort_rank ASC, page.created_at DESC, page.symbol ASC"
+                        ),
+                        &[&id, &fetch_limit],
+                    )
+                    .map_err(pg_error)?,
+                Some(cursor) => {
+                    let cursor_created_at =
+                        i64::try_from(cursor.created_at).map_err(|_| internal())?;
+                    db.query(
+                        &format!(
+                            "WITH page AS (\
+                                SELECT a.symbol, a.created_at, {rank} AS sort_rank \
+                                FROM artists a \
+                                WHERE ({rank}) > $2 \
+                                   OR (({rank}) = $2 AND a.created_at < $3) \
+                                   OR (({rank}) = $2 AND a.created_at = $3 AND a.symbol > $4) \
+                                ORDER BY sort_rank ASC, a.created_at DESC, a.symbol ASC \
+                                LIMIT $5\
+                            ) \
+                            SELECT a.symbol,m.name,a.username,m.genre,a.description,a.bio,a.image_url,a.website_url,a.music_url,a.is_demo,m.supply,m.reserve,\
+                                (SELECT COUNT(*) FROM follows f WHERE f.symbol=a.symbol),\
+                                EXISTS(SELECT 1 FROM follows f WHERE f.symbol=a.symbol AND f.account_id=$1),\
+                                a.owner_id,a.featured_release_id,a.created_at \
+                            FROM page \
+                            JOIN artists a USING(symbol) \
+                            JOIN markets m USING(symbol) \
+                            ORDER BY page.sort_rank ASC, page.created_at DESC, page.symbol ASC"
+                        ),
+                        &[&id, &cursor.rank, &cursor_created_at, &cursor.symbol, &fetch_limit],
+                    )
+                    .map_err(pg_error)?
+                }
+            };
+            let mut items = rows
                 .iter()
-                .map(artist_row)
+                .map(paged_artist_row)
                 .collect::<PgResult<Vec<_>>>()
                 .map_err(api_error)?;
-            Ok(Json(json!({"artists":artists,"mode":"paper"})))
+            let has_more = page.limit.is_some_and(|limit| items.len() > limit);
+            if let Some(limit) = page.limit.filter(|_| has_more) {
+                items.truncate(limit);
+            }
+            let next_cursor = if has_more {
+                items
+                    .last()
+                    .map(|(artist, created_at)| artists::encode_cursor(*created_at, &artist.symbol))
+            } else {
+                None
+            };
+            let artists: Vec<Artist> = items.into_iter().map(|(artist, _)| artist).collect();
+            Ok(Json(json!({
+                "artists": artists,
+                "next_cursor": next_cursor,
+                "mode": "paper"
+            })))
         })
         .await
 }

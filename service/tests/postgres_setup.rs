@@ -53,7 +53,7 @@ fn postgres_baseline_is_atomic_and_reentrant() {
     {
         let mut connection = pool.get().unwrap();
         let version: i32 = connection
-            .query_one("SELECT version FROM schema_migrations", &[])
+            .query_one("SELECT MAX(version) FROM schema_migrations", &[])
             .unwrap()
             .get(0);
         let markets: i64 = connection
@@ -64,7 +64,14 @@ fn postgres_baseline_is_atomic_and_reentrant() {
             .query_one("SELECT COUNT(*) FROM artists", &[])
             .unwrap()
             .get(0);
-        assert_eq!((version, markets, artists), (5, 8, 5));
+        let has_index: bool = connection
+            .query_one(
+                "SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE indexname='trades_symbol_time')",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        assert_eq!((version, markets, artists, has_index), (6, 8, 5, true));
     }
     drop(pool);
     admin

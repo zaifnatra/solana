@@ -12,6 +12,6 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let pool = pg::connect(&database_url, ca_file.as_deref(), 1, allow_insecure_local)?;
     pg::migrate(&pool)?;
     pg::verify_schema(&pool)?;
-    println!("PostgreSQL schema version 5 ready");
+    println!("PostgreSQL schema version 6 ready");
     Ok(())
 }

@@ -105,26 +105,29 @@ pub fn connect(
     })
 }
 
-/// Apply the schema 5 baseline only to an empty database. Future PostgreSQL
-/// migrations continue from version 6 and use the same transaction boundary.
+/// Apply the schema 5 baseline to an empty database and any subsequent
+/// PostgreSQL migrations in one transaction.
 pub fn migrate(pool: &PgPool) -> PgResult<()> {
     let mut connection = pool.get()?;
     let mut tx = connection.transaction()?;
     let exists: Option<String> = tx
         .query_one("SELECT to_regclass('schema_migrations')::text", &[])?
         .get(0);
-    if exists.is_none() {
+    let version: i32 = if exists.is_none() {
         tx.batch_execute(include_str!("../migrations/pg/005_baseline.sql"))?;
+        5
     } else {
-        let version: i32 = tx
-            .query_one(
-                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-                &[],
-            )?
-            .get(0);
-        if version != 5 {
-            return Err(format!("Unsupported PostgreSQL schema version: {version}").into());
-        }
+        tx.query_one(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            &[],
+        )?
+        .get(0)
+    };
+    if !(5..=6).contains(&version) {
+        return Err(format!("Unsupported PostgreSQL schema version: {version}").into());
+    }
+    if version < 6 {
+        tx.batch_execute(include_str!("../migrations/pg/006_trades_symbol_time.sql"))?;
     }
     tx.commit()?;
     Ok(())
@@ -140,7 +143,7 @@ pub fn verify_schema(pool: &PgPool) -> PgResult<()> {
             &[],
         )?
         .get(0);
-    if version != 5 {
+    if version != 6 {
         return Err(format!("Unsupported PostgreSQL schema version: {version}").into());
     }
     Ok(())

@@ -3,8 +3,20 @@
  */
 import { api } from './http.js';
 
-export const getArtists = (token) =>
-  api('artists', { token, validate: (data) => Array.isArray(data.artists) });
+export const getArtists = (token, { limit, cursor } = {}) => {
+  const params = new URLSearchParams();
+  if (limit !== undefined && limit !== null) params.set('limit', String(limit));
+  if (cursor) params.set('cursor', cursor);
+  const query = params.toString();
+  return api(query ? `artists?${query}` : 'artists', {
+    token,
+    validate: (data) =>
+      Array.isArray(data.artists) &&
+      (data.next_cursor === undefined ||
+        data.next_cursor === null ||
+        typeof data.next_cursor === 'string'),
+  });
+};
 
 export const getArtist = (symbol, token) => api(`artists/${encodeURIComponent(symbol)}`, { token });
 

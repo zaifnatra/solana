@@ -111,7 +111,7 @@ impl AppState {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > 5 {
+        if version > 6 {
             return Err(invalid("Database schema is newer than this service"));
         }
         if version < 1 {
@@ -130,6 +130,9 @@ impl AppState {
         if version < 5 {
             tx.execute_batch(include_str!("../migrations/005.sql"))?;
             outbox::backfill(&tx)?;
+        }
+        if version < 6 {
+            tx.execute_batch(include_str!("../migrations/006.sql"))?;
         }
         audit::check_database(&tx).map_err(audit::api_error)?;
         tx.commit()?;
