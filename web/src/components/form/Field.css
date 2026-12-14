@@ -1,0 +1,17 @@
+.profile-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.profile-field .field-hint {
+  color: #aaa;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.profile-field .field-error {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.profile-field [aria-invalid='true'] {
+  border-color: #ff6b6b;
+}
