@@ -235,7 +235,7 @@ async fn editing_is_owner_only_and_invalid_updates_roll_back_every_field() {
 }
 
 #[tokio::test]
-async fn schema_three_upgrades_to_five_with_no_featured_release() {
+async fn schema_three_upgrades_to_six_with_no_featured_release() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("legacy.sqlite3");
     let db = rusqlite::Connection::open(&path).unwrap();
@@ -251,13 +251,21 @@ async fn schema_three_upgrades_to_five_with_no_featured_release() {
     assert_eq!(result.0, StatusCode::OK);
     assert!(result.1["featured_release"].is_null());
     assert!(result.1["artist"]["featured_release_id"].is_null());
+    let reopened = rusqlite::Connection::open(&path).unwrap();
     assert_eq!(
-        rusqlite::Connection::open(&path)
-            .unwrap()
+        reopened
             .query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
             .unwrap(),
-        5
+        6
     );
+    let has_index: bool = reopened
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='trades_symbol_time')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(has_index);
 }
 
 #[tokio::test]
@@ -745,7 +753,7 @@ async fn migration_retains_legacy_funds_and_creates_existing_account_profiles() 
         .unwrap()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, 6);
 }
 
 #[tokio::test]
@@ -793,4 +801,217 @@ async fn ordinary_public_links_and_local_artwork_are_supported() {
     let result = call(&app, "POST", "/api/v1/artists", &token, input).await;
     assert_eq!(result.0, StatusCode::CREATED);
     assert_eq!(result.1["artist"]["image_url"], "/images/artist_1.webp");
+}
+
+fn seed_sqlite_artists(path: &std::path::Path, entries: &[(String, i64)]) {
+    let mut db = rusqlite::Connection::open(path).unwrap();
+    let tx = db.transaction().unwrap();
+    {
+        let mut insert_market = tx
+            .prepare("INSERT INTO markets(symbol,name,genre) VALUES(?1,?2,?3)")
+            .unwrap();
+        let mut insert_artist = tx
+            .prepare(
+                "INSERT INTO artists(symbol,username,description,bio,image_url,is_demo,created_at) VALUES(?1,?2,?3,'','/images/user_profile.webp',0,?4)",
+            )
+            .unwrap();
+        for (symbol, created_at) in entries {
+            insert_market
+                .execute(rusqlite::params![
+                    symbol,
+                    format!("Artist {symbol}"),
+                    "Jazz"
+                ])
+                .unwrap();
+            insert_artist
+                .execute(rusqlite::params![
+                    symbol,
+                    format!("@{}", symbol.to_ascii_lowercase()),
+                    "Seeded test artist",
+                    created_at
+                ])
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+}
+
+#[tokio::test]
+async fn artist_list_first_page_shape_and_limit_cap() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("paged.sqlite3");
+    drop(AppState::open(&path, 10_000).unwrap());
+    let entries: Vec<(String, i64)> = (0_i64..105)
+        .map(|i| (format!("ART{i:04}"), 1_000 + i / 3))
+        .collect();
+    seed_sqlite_artists(&path, &entries);
+    let app = router(AppState::open(&path, 10_000).unwrap());
+
+    let (status, first) = call(&app, "GET", "/api/v1/artists", "", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(first["mode"], "paper");
+    let artists = first["artists"].as_array().unwrap();
+    assert_eq!(artists.len(), 50);
+    assert!(first["next_cursor"].is_string());
+    let demo_symbols: Vec<&str> = artists
+        .iter()
+        .take(5)
+        .map(|a| a["symbol"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        demo_symbols,
+        vec!["KINJI", "KAYTRA", "LEAN", "TECCA", "BLUE"]
+    );
+
+    let (status, capped) = call(&app, "GET", "/api/v1/artists?limit=250", "", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(capped["mode"], "paper");
+    assert_eq!(capped["artists"].as_array().unwrap().len(), 100);
+    assert!(capped["next_cursor"].is_string());
+
+    let (status, small) = call(&app, "GET", "/api/v1/artists?limit=5", "", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(small["artists"].as_array().unwrap().len(), 5);
+    assert!(small["next_cursor"].is_string());
+}
+
+#[tokio::test]
+async fn artist_list_cursor_walk_is_complete_and_stable_across_inserts() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("walk.sqlite3");
+    drop(AppState::open(&path, 10_000).unwrap());
+    // Use shared timestamps to exercise the (created_at DESC, symbol ASC) tie-breaker.
+    let entries: Vec<(String, i64)> = (0_i64..20)
+        .map(|i| (format!("ART{i:03}"), 2_000 + i / 4))
+        .collect();
+    seed_sqlite_artists(&path, &entries);
+    let app = router(AppState::open(&path, 10_000).unwrap());
+
+    let mut walked = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let uri = match &cursor {
+            Some(token) => format!("/api/v1/artists?limit=4&cursor={token}"),
+            None => "/api/v1/artists?limit=4".to_owned(),
+        };
+        let (status, body) = call(&app, "GET", &uri, "", Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["mode"], "paper");
+        for artist in body["artists"].as_array().unwrap() {
+            walked.push(artist["symbol"].as_str().unwrap().to_owned());
+        }
+        cursor = body["next_cursor"].as_str().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(walked.len(), 25);
+    let unique: std::collections::HashSet<&String> = walked.iter().collect();
+    assert_eq!(unique.len(), 25);
+    assert_eq!(walked[..5], ["KINJI", "KAYTRA", "LEAN", "TECCA", "BLUE"]);
+
+    // Mid-walk insert stability: walk two pages (8 items), then insert two new
+    // artists that sort before the active cursor and finish the walk.
+    let mut mid_walk = Vec::new();
+    let (status, p1) = call(&app, "GET", "/api/v1/artists?limit=4", "", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    for artist in p1["artists"].as_array().unwrap() {
+        mid_walk.push(artist["symbol"].as_str().unwrap().to_owned());
+    }
+    let c1 = p1["next_cursor"].as_str().unwrap().to_owned();
+    let (status, p2) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/artists?limit=4&cursor={c1}"),
+        "",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    for artist in p2["artists"].as_array().unwrap() {
+        mid_walk.push(artist["symbol"].as_str().unwrap().to_owned());
+    }
+    let mut next = p2["next_cursor"].as_str().map(str::to_owned);
+    assert!(next.is_some());
+
+    // Insert one brand-new artist with a newer timestamp and one with a tied
+    // timestamp + earlier symbol; both sort strictly ahead of the cursor.
+    seed_sqlite_artists(
+        &path,
+        &[("NEWEST".to_owned(), 9_999), ("AAA000".to_owned(), 2_004)],
+    );
+
+    while let Some(token) = next {
+        let (status, body) = call(
+            &app,
+            "GET",
+            &format!("/api/v1/artists?limit=4&cursor={token}"),
+            "",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        for artist in body["artists"].as_array().unwrap() {
+            mid_walk.push(artist["symbol"].as_str().unwrap().to_owned());
+        }
+        next = body["next_cursor"].as_str().map(str::to_owned);
+    }
+
+    assert_eq!(mid_walk, walked);
+}
+
+#[tokio::test]
+async fn artist_list_rejects_bad_cursors_and_limits_with_400() {
+    let app = app();
+    let oversized = format!("/api/v1/artists?cursor={}", "A".repeat(300));
+    let invalid_paths = [
+        "/api/v1/artists?cursor=",
+        "/api/v1/artists?cursor=not-a-cursor!!!",
+        "/api/v1/artists?cursor=A",
+        "/api/v1/artists?cursor=e30",
+        "/api/v1/artists?cursor=eyJ2IjoyLCJjcmVhdGVkX2F0IjowLCJzeW1ib2wiOiJLSU5KSSJ9",
+        "/api/v1/artists?cursor=eyJ2IjoxLCJjcmVhdGVkX2F0IjowLCJzeW1ib2wiOiJiYWQhIn0",
+        "/api/v1/artists?cursor=eyJ2IjoxLCJjcmVhdGVkX2F0IjowLCJzeW1ib2wiOiJLSU5KSSIsImV4dHJhIjoxfQ",
+        &oversized,
+        "/api/v1/artists?limit=",
+        "/api/v1/artists?limit=0",
+        "/api/v1/artists?limit=-5",
+        "/api/v1/artists?limit=abc",
+    ];
+    for path in invalid_paths {
+        let (status, body) = call(&app, "GET", path, "", Value::Null).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+        assert!(body["error"].is_string(), "{path}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn artist_list_first_page_is_fast_with_5000_artists() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("scale-5000.sqlite3");
+    drop(AppState::open(&path, 10_000).unwrap());
+    let entries: Vec<(String, i64)> = (0_i64..5_000)
+        .map(|i| (format!("ART{i:04}"), 1_700_000_000 + i / 10))
+        .collect();
+    seed_sqlite_artists(&path, &entries);
+    let app = router(AppState::open(&path, 10_000).unwrap());
+
+    let started = std::time::Instant::now();
+    let (status, body) = call(&app, "GET", "/api/v1/artists?limit=50", "", Value::Null).await;
+    let elapsed = started.elapsed();
+    eprintln!(
+        "5,000-artist first page (limit=50): {:.2}ms",
+        elapsed.as_secs_f64() * 1000.0
+    );
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["mode"], "paper");
+    let artists = body["artists"].as_array().unwrap();
+    assert_eq!(artists.len(), 50);
+    assert_eq!(artists[0]["symbol"], "KINJI");
+    assert!(body["next_cursor"].is_string());
+    assert!(
+        elapsed < std::time::Duration::from_secs(1),
+        "first page over 5,000 artists took {elapsed:?}"
+    );
 }

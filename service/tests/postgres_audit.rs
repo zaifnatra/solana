@@ -221,7 +221,7 @@ fn audit_rejects_tampering_and_future_schema_without_mutating_them() {
     db.execute("UPDATE trades SET quantity=1 WHERE id=$1", &[&receipt.id])
         .unwrap();
     pg_audit::verify(database.pool()).unwrap();
-    db.execute("INSERT INTO schema_migrations(version) VALUES(6)", &[])
+    db.execute("INSERT INTO schema_migrations(version) VALUES(7)", &[])
         .unwrap();
     assert!(pg_audit::verify(database.pool()).is_err());
     assert!(pg::verify_schema(database.pool()).is_err());
@@ -229,7 +229,7 @@ fn audit_rejects_tampering_and_future_schema_without_mutating_them() {
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     assert_eq!(
         pg_audit::checkpoint(&mut *db, &account).unwrap().sequence,
         1
