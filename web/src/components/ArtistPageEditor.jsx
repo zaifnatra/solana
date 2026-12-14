@@ -1,8 +1,11 @@
 import { useId, useRef, useState } from 'react';
 import { updateArtist } from '../engine';
 import { useTrading } from '../state/TradingContext';
+import { publicImageUrl, publicUrl, textRule } from './form/rules';
+import useFields from './form/useFields';
+import Field, { FormError } from './form/Field';
 
-const fields = [
+const artistFields = [
   ['name', 'Artist name', 80],
   ['genre', 'Genre', 40],
   ['description', 'Short description', 300],
@@ -12,11 +15,22 @@ const fields = [
   ['music_url', 'Music URL', 512],
 ];
 
+const artistRules = {
+  name: textRule('your artist name', 80, true),
+  genre: textRule('your genre', 40, true),
+  description: textRule('a short description of your sound', 300, true),
+  bio: textRule('your biography', 1500),
+  image_url: publicImageUrl,
+  website_url: publicUrl,
+  music_url: publicUrl,
+};
+
 export default function ArtistPageEditor({ artist, releases, onSaved, onCancel }) {
   const { token } = useTrading();
   const prefix = useId();
-  const [values, setValues] = useState(() =>
-    Object.fromEntries(fields.map(([key]) => [key, artist[key] || ''])),
+  const fields = useFields(
+    Object.fromEntries(artistFields.map(([key]) => [key, artist[key] || ''])),
+    artistRules,
   );
   const [featured, setFeatured] = useState(artist.featured_release_id || '');
   const [busy, setBusy] = useState(false);
@@ -25,12 +39,13 @@ export default function ArtistPageEditor({ artist, releases, onSaved, onCancel }
   async function save(event) {
     event.preventDefault();
     if (lock.current) return;
+    setError('');
+    if (!fields.validate(event.currentTarget)) return;
     lock.current = true;
     setBusy(true);
-    setError('');
     try {
       await updateArtist(token, artist.symbol, {
-        ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()])),
+        ...fields.body(),
         featured_release_id: featured || null,
       });
       onSaved();
@@ -48,26 +63,27 @@ export default function ArtistPageEditor({ artist, releases, onSaved, onCancel }
         Update your story and choose a release to welcome new listeners. Your token symbol stays{' '}
         {artist.symbol}.
       </p>
-      <form className="service-form artist-edit-form" onSubmit={save}>
+      <form
+        className="service-form artist-edit-form"
+        noValidate
+        onSubmit={save}
+        onChange={() => setError('')}
+      >
         <fieldset disabled={busy}>
-          {fields.map(([key, label, max]) => {
-            const Control = ['bio', 'description'].includes(key) ? 'textarea' : 'input';
-            return (
-              <div className="profile-field" key={key}>
-                <label htmlFor={`${prefix}-${key}`}>{label}</label>
-                <Control
-                  id={`${prefix}-${key}`}
-                  name={key}
-                  value={values[key]}
-                  maxLength={max}
-                  required={['name', 'genre', 'description'].includes(key)}
-                  onChange={(event) =>
-                    setValues((current) => ({ ...current, [key]: event.target.value }))
-                  }
-                />
-              </div>
-            );
-          })}
+          {artistFields.map(([key, label, max]) => (
+            <Field
+              key={key}
+              label={label}
+              {...fields.props(key)}
+              maxLength={max}
+              required={['name', 'genre', 'description'].includes(key)}
+              multiline={['bio', 'description'].includes(key)}
+              type={['website_url', 'music_url'].includes(key) ? 'url' : undefined}
+              autoCapitalize={
+                ['image_url', 'website_url', 'music_url'].includes(key) ? 'none' : undefined
+              }
+            />
+          ))}
           <p className="service-muted">
             Use public HTTPS links. Images can also use a filename under /images/. Leave the image
             blank to use the default.
@@ -91,11 +107,7 @@ export default function ArtistPageEditor({ artist, releases, onSaved, onCancel }
             </p>
           )}
         </fieldset>
-        {error && (
-          <p role="alert" className="service-error">
-            {error}
-          </p>
-        )}
+        <FormError>{error}</FormError>
         <div className="artist-edit-actions">
           <button type="button" disabled={busy} onClick={onCancel}>
             Cancel
