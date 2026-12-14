@@ -177,13 +177,14 @@ The endpoint supports cursor pagination via optional query parameters:
 
 | Parameter | Default | Limits & validation |
 | --- | --- | --- |
-| `limit` | `50` | Positive integer; values above `100` are capped at `100`. Empty, zero, negative, or non-integer values return `400` with `{"error":"..."}`. |
+| `limit` | `50` when only `cursor` is given | Positive integer; values above `100` are capped at `100`. Empty, zero, negative, or non-integer values return `400` with `{"error":"..."}`. |
 | `cursor` | none | Opaque token copied verbatim from a previous response's `next_cursor`. Empty, malformed, oversized, or structurally invalid cursors return `400` with `{"error":"..."}`. |
 
-Calling `GET /artists` without `limit` or `cursor` preserves the existing JSON
-object shape (`artists` and `mode: "paper"`), adding `next_cursor` additively,
-and returns the first page (up to 50 artists). `next_cursor` is an opaque
-base64url string when another page follows and `null` on the final page.
+Calling `GET /artists` without `limit` or `cursor` behaves as before paging:
+it returns every artist, with `next_cursor: null`, so existing callers that look
+artists up in the full list keep working. Passing `limit` (or `cursor`) returns
+one page. `next_cursor` is an opaque base64url string when another page follows
+and `null` on the final page.
 
 Ordering is deterministic across both SQLite and PostgreSQL: the five featured
 demo artists (`KINJI`, `KAYTRA`, `LEAN`, `TECCA`, `BLUE`) first, then creator

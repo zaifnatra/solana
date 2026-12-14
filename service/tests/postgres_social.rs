@@ -375,7 +375,18 @@ fn artist_list_pagination_cap_walk_stability_and_validation() {
         .collect();
     seed_pg_artists(&db, &entries);
 
-    let first = db.expect("GET", "/api/v1/artists", "", Value::Null, StatusCode::OK);
+    // Old clients send no paging parameters and still get every artist.
+    let all = db.expect("GET", "/api/v1/artists", "", Value::Null, StatusCode::OK);
+    assert_eq!(all["artists"].as_array().unwrap().len(), 110);
+    assert!(all["next_cursor"].is_null());
+
+    let first = db.expect(
+        "GET",
+        "/api/v1/artists?limit=50",
+        "",
+        Value::Null,
+        StatusCode::OK,
+    );
     assert_eq!(first["mode"], "paper");
     let first_artists = first["artists"].as_array().unwrap();
     assert_eq!(first_artists.len(), 50);
