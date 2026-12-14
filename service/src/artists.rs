@@ -38,7 +38,8 @@ pub(crate) struct ArtistCursor {
 }
 
 pub(crate) struct ArtistListParams {
-    pub(crate) limit: usize,
+    /// `None` when the request has neither `limit` nor `cursor`: the full list, as before paging.
+    pub(crate) limit: Option<usize>,
     pub(crate) cursor: Option<ArtistCursor>,
 }
 
@@ -169,10 +170,21 @@ fn decode_cursor(raw: &str) -> Result<ArtistCursor> {
     })
 }
 
+impl ArtistListParams {
+    /// Rows to fetch: one extra to detect another page, or every row when unpaged.
+    pub(crate) fn fetch_limit(&self) -> Result<i64> {
+        match self.limit {
+            Some(limit) => i64::try_from(limit + 1).map_err(|_| internal()),
+            None => Ok(i64::MAX),
+        }
+    }
+}
+
 pub(crate) fn parse_list_params(
     query: std::result::Result<Query<ArtistListQuery>, QueryRejection>,
 ) -> Result<ArtistListParams> {
     let Query(query) = query.map_err(|_| bad_request("Invalid query parameters"))?;
+    let unpaged = query.limit.is_none() && query.cursor.is_none();
     let limit = match query.limit {
         None => DEFAULT_PAGE_SIZE,
         Some(raw) => {
@@ -188,7 +200,10 @@ pub(crate) fn parse_list_params(
         }
     };
     let cursor = query.cursor.as_deref().map(decode_cursor).transpose()?;
-    Ok(ArtistListParams { limit, cursor })
+    Ok(ArtistListParams {
+        limit: (!unpaged).then_some(limit),
+        cursor,
+    })
 }
 
 #[derive(Serialize)]
@@ -265,7 +280,7 @@ pub(super) async fn list(
 ) -> Result<Json<Value>> {
     let hash = optional_hash(&headers)?;
     let page = parse_list_params(query)?;
-    let fetch_limit = i64::try_from(page.limit + 1).map_err(|_| internal())?;
+    let fetch_limit = page.fetch_limit()?;
     state
         .run(move |db| {
             let id = viewer(db, hash)?;
@@ -321,9 +336,9 @@ pub(super) async fn list(
                     .collect::<std::result::Result<Vec<_>, _>>()?
                 }
             };
-            let has_more = items.len() > page.limit;
-            if has_more {
-                items.truncate(page.limit);
+            let has_more = page.limit.is_some_and(|limit| items.len() > limit);
+            if let Some(limit) = page.limit.filter(|_| has_more) {
+                items.truncate(limit);
             }
             let next_cursor = if has_more {
                 items

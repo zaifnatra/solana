@@ -125,7 +125,7 @@ async fn list(
 ) -> crate::Result<Json<Value>> {
     let hash = artists::optional_hash(&headers)?;
     let page = artists::parse_list_params(query)?;
-    let fetch_limit = i64::try_from(page.limit + 1).map_err(|_| internal())?;
+    let fetch_limit = page.fetch_limit()?;
     state
         .run(move |pool| {
             let mut db = pool.get().map_err(|_| api_error(pg::WriteError::Busy))?;
@@ -186,9 +186,9 @@ async fn list(
                 .map(paged_artist_row)
                 .collect::<PgResult<Vec<_>>>()
                 .map_err(api_error)?;
-            let has_more = items.len() > page.limit;
-            if has_more {
-                items.truncate(page.limit);
+            let has_more = page.limit.is_some_and(|limit| items.len() > limit);
+            if let Some(limit) = page.limit.filter(|_| has_more) {
+                items.truncate(limit);
             }
             let next_cursor = if has_more {
                 items

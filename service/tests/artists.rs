@@ -847,7 +847,13 @@ async fn artist_list_first_page_shape_and_limit_cap() {
     seed_sqlite_artists(&path, &entries);
     let app = router(AppState::open(&path, 10_000).unwrap());
 
-    let (status, first) = call(&app, "GET", "/api/v1/artists", "", Value::Null).await;
+    // Old clients send no paging parameters and still get every artist.
+    let (status, all) = call(&app, "GET", "/api/v1/artists", "", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(all["artists"].as_array().unwrap().len(), 110);
+    assert!(all["next_cursor"].is_null());
+
+    let (status, first) = call(&app, "GET", "/api/v1/artists?limit=50", "", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(first["mode"], "paper");
     let artists = first["artists"].as_array().unwrap();
