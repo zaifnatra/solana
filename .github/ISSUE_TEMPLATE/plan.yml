@@ -1,7 +1,5 @@
 name: Plan
 description: Propose a multi-step plan or cross-area effort.
-labels:
-  - plan
 body:
   - type: dropdown
     id: area
