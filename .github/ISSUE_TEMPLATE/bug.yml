@@ -1,0 +1,50 @@
+name: Bug report
+description: Report a bug or unexpected behavior.
+labels:
+  - bug
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Select every area affected by this bug.
+      multiple: true
+      options:
+        - engine
+        - staging
+        - service
+        - web
+        - deploy
+        - docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe what went wrong and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Provide numbered steps to reproduce the issue.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Files this will touch
+      description: List the files or directories expected to change (leave blank if unknown; fill in before claiming).
+      placeholder: |
+        - path/to/file
+    validations:
+      required: false
