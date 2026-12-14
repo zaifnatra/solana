@@ -138,8 +138,8 @@ pub fn check_database(db: &mut impl GenericClient) -> AuditResult<()> {
             &[],
         )?
         .get(0);
-    if version != 5 {
-        return Err("audit verification requires PostgreSQL schema 5".into());
+    if version != 6 {
+        return Err("audit verification requires PostgreSQL schema 6".into());
     }
     let trades: i64 = db.query_one("SELECT COUNT(*) FROM trades", &[])?.get(0);
     let entries: i64 = db

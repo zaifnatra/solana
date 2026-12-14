@@ -135,6 +135,7 @@ across reloads if they run in a browser.
 Application errors use `{"error":"message"}`. Axum's malformed JSON, unsupported
 content type, and body-limit errors may be plain text; inspect status codes first.
 
+- `400`: invalid query parameter (such as a malformed `cursor` or non-positive `limit`).
 - `401`: missing or invalid account token.
 - `404`: unknown market or API path.
 - `409`: expired deadline, price limit exceeded, or conflicting idempotency key.
@@ -163,13 +164,33 @@ is retained in the database.
 
 ## Artist discovery and ownership
 
-`GET /artists` returns `{artists:[...],mode:"paper"}`. Each artist includes:
+`GET /artists` returns `{artists:[...],next_cursor,mode:"paper"}`. Each artist includes:
 
 ```
 symbol, name, username, genre, description, bio, image_url,
 website_url, music_url, is_demo, supply, reserve_lamports,
-next_token_lamports, follower_count, following, owner_id
+next_token_lamports, follower_count, following, owner_id,
+featured_release_id
 ```
+
+The endpoint supports cursor pagination via optional query parameters:
+
+| Parameter | Default | Limits & validation |
+| --- | --- | --- |
+| `limit` | `50` | Positive integer; values above `100` are capped at `100`. Empty, zero, negative, or non-integer values return `400` with `{"error":"..."}`. |
+| `cursor` | none | Opaque token copied verbatim from a previous response's `next_cursor`. Empty, malformed, oversized, or structurally invalid cursors return `400` with `{"error":"..."}`. |
+
+Calling `GET /artists` without `limit` or `cursor` preserves the existing JSON
+object shape (`artists` and `mode: "paper"`), adding `next_cursor` additively,
+and returns the first page (up to 50 artists). `next_cursor` is an opaque
+base64url string when another page follows and `null` on the final page.
+
+Ordering is deterministic across both SQLite and PostgreSQL: the five featured
+demo artists (`KINJI`, `KAYTRA`, `LEAN`, `TECCA`, `BLUE`) first, then creator
+artists ordered by `created_at` descending and `symbol` ascending. Keyset
+pagination anchors each page to the last returned artist's immutable sort
+position, so new artists inserted during a walk do not cause duplicates or
+skipped rows.
 
 `owner_id` is a public account identifier, not a credential. `following` reflects
 the bearer account, or is false without authentication. If a bearer header is

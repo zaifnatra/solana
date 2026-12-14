@@ -1,11 +1,15 @@
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Header from '../components/Header';
 import BackgroundVideo from '../components/BackgroundVideo';
 import ArtistCard from '../components/ArtistCard';
 import ServiceNotice from '../components/ServiceNotice';
+import { getArtists } from '../engine';
 import { useTrading } from '../state/TradingContext';
 import './SearchPage.css';
+
+const PAGE_SIZE = 20;
 
 const sortOptions = [
   ['default', 'Default order'],
@@ -23,7 +27,85 @@ export default function SearchPage() {
   const sort = sortOptions.some(([value]) => value === params.get('sort'))
     ? params.get('sort')
     : 'default';
-  const { artists, loading, error } = useTrading();
+  const { token, version, error: serviceError } = useTrading();
+  const [pageState, setPageState] = useState({
+    token,
+    artists: [],
+    nextCursor: null,
+    loaded: false,
+    error: '',
+  });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState('');
+  const epochRef = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    const epoch = ++epochRef.current;
+    getArtists(token, { limit: PAGE_SIZE })
+      .then((result) => {
+        if (!active || epoch !== epochRef.current) return;
+        setPageState({
+          token,
+          artists: result.artists,
+          nextCursor: result.next_cursor ?? null,
+          loaded: true,
+          error: '',
+        });
+        setLoadingMore(false);
+        setLoadMoreError('');
+      })
+      .catch((failure) => {
+        if (!active || epoch !== epochRef.current) return;
+        setPageState((current) => ({
+          token,
+          artists: current.token === token ? current.artists : [],
+          nextCursor: current.token === token ? current.nextCursor : null,
+          loaded: true,
+          error:
+            failure.message || 'The service is unavailable. Displayed data may be out of date.',
+        }));
+        setLoadingMore(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, version]);
+
+  const currentForToken = pageState.token === token;
+  const artists = currentForToken ? pageState.artists : [];
+  const nextCursor = currentForToken ? pageState.nextCursor : null;
+  const loading = !currentForToken || !pageState.loaded;
+  const error = (currentForToken ? pageState.error : '') || serviceError;
+
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    const epoch = epochRef.current;
+    const cursor = nextCursor;
+    setLoadingMore(true);
+    setLoadMoreError('');
+    try {
+      const result = await getArtists(token, { limit: PAGE_SIZE, cursor });
+      if (epoch !== epochRef.current) return;
+      setPageState((current) => {
+        if (current.token !== token) return current;
+        const seen = new Set(current.artists.map((artist) => artist.symbol));
+        const appended = result.artists.filter((artist) => !seen.has(artist.symbol));
+        return {
+          ...current,
+          artists: [...current.artists, ...appended],
+          nextCursor: result.next_cursor ?? null,
+          error: '',
+        };
+      });
+    } catch (failure) {
+      if (epoch !== epochRef.current) return;
+      setLoadMoreError(failure.message || 'Could not load more artists. Please try again.');
+    } finally {
+      if (epoch === epochRef.current) setLoadingMore(false);
+    }
+  }
+
   const genres = [...new Set(artists.map((artist) => artist.genre).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b),
   );
@@ -157,6 +239,30 @@ export default function SearchPage() {
                 : 'Artist tokens will appear here when they launch.'}
             </p>
             {hasFilters && <button onClick={resetFilters}>Show all artists</button>}
+          </div>
+        )}
+        {!initialLoading && nextCursor && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '10px',
+            }}
+          >
+            {loadMoreError && (
+              <p role="alert" style={{ color: '#ff6b6b', margin: 0, fontSize: '0.85rem' }}>
+                {loadMoreError}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              style={{ borderRadius: '20px' }}
+            >
+              {loadingMore ? 'Loading more artists…' : 'More artists'}
+            </button>
           </div>
         )}
       </main>

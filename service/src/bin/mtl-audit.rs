@@ -55,7 +55,7 @@ fn run(args: &[String]) -> AuditResult<()> {
             let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
             let tx = db.transaction()?;
             let version: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-            if !(3..=5).contains(&version) { return Err("export requires database schema 3 through 5".into()); }
+            if !(3..=6).contains(&version) { return Err("export requires database schema 3 through 6".into()); }
             let through = audit::checkpoint(&tx, account)?.sequence;
             let mut after = 0;
             let mut out = io::BufWriter::new(io::stdout().lock());
