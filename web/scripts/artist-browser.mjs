@@ -31,7 +31,13 @@ try {
   await page.getByLabel('Website URL', { exact: true }).fill('https://127.0.0.1/private');
   await page.getByRole('combobox', { name: 'Featured release', exact: true }).selectOption(release.id);
   await page.getByRole('button', { name: 'Save artist page', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: 'Links must be valid public HTTPS URLs' }).waitFor();
+  await page.getByText('Use a public website link.', { exact: true }).waitFor();
+  await page.getByLabel('Website URL', { exact: true }).fill('http://example.com/artist');
+  await page.getByRole('button', { name: 'Save artist page', exact: true }).click();
+  await page.getByText('Use a public HTTPS link, such as https://example.com.', { exact: true }).waitFor();
+  await page.getByLabel('Website URL', { exact: true }).fill('https://user:pass@example.com/artist');
+  await page.getByRole('button', { name: 'Save artist page', exact: true }).click();
+  await page.getByText('Use a public HTTPS link, such as https://example.com.', { exact: true }).waitFor();
   assert.equal(await page.getByLabel('Artist name', { exact: true }).inputValue(), 'Updated artist');
   await page.getByLabel('Website URL', { exact: true }).fill('https://example.com/artist');
   for (const width of [375, 1440]) {
