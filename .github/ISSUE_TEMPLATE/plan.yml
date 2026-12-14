@@ -1,0 +1,65 @@
+name: Plan
+description: Propose a multi-step plan or cross-area effort.
+labels:
+  - plan
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Select every area this plan spans.
+      multiple: true
+      options:
+        - engine
+        - staging
+        - service
+        - web
+        - deploy
+        - docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What do you want to accomplish with this plan, and why is it needed?
+    validations:
+      required: true
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Files this will touch
+      description: "Scope: list the files or directories this plan owns so parallel work does not collide."
+      placeholder: |
+        - path/to/file
+    validations:
+      required: true
+
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What is explicitly outside this plan.
+    validations:
+      required: false
+
+  - type: textarea
+    id: depends-on
+    attributes:
+      label: Depends on
+      description: Prerequisite issues, PRs, or decisions, if any.
+      placeholder: None
+    validations:
+      required: false
+
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: Completion criteria and verification steps for the plan.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true

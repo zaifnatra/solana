@@ -1,0 +1,10 @@
+# Code owners automatically requested for review on pull requests touching
+# each area. Root files are intentionally left without a catch-all owner.
+
+/engine/   @zaifnatra
+/staging/  @zaifnatra
+/service/  @zaifnatra @Derick12345678
+/web/      @niccc333 @Derick12345678
+/deploy/   @Derick12345678 @zaifnatra
+/docs/     @Derick12345678 @zaifnatra
+/.github/  @Derick12345678 @zaifnatra
