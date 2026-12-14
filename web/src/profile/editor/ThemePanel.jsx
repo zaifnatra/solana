@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { CURATED_FONTS } from '../doc.ts';
 import { checkThemeContrast, formatContrastRatio } from './contrast.ts';
 import ColorField from './ColorField.jsx';
-import { EDITOR_MOCK_NFT_LIST } from './preview.ts';
+import { EDITOR_MOCK_NFTS, EDITOR_MOCK_NFT_LIST, getPublicMockImageUrl } from './preview.ts';
 import { createDefaultBackground, PATTERN_COLOR_KEYS } from './state.ts';
 
 function SliderField({ label, value, min, max, step = 1, unit = '', onChange }) {
@@ -38,7 +38,9 @@ function BackgroundPicker({ theme, background, onSetBackground }) {
     typeof import.meta.env?.VITE_FILES_ORIGIN === 'string' &&
     import.meta.env.VITE_FILES_ORIGIN.trim()
       ? import.meta.env.VITE_FILES_ORIGIN.trim()
-      : '/files';
+      : import.meta.env?.DEV
+        ? '/files'
+        : '';
 
   const handleKindChange = (kind) => {
     if (background.type === kind) return;
@@ -176,7 +178,7 @@ function BackgroundPicker({ theme, background, onSetBackground }) {
                   onClick={() => onSetBackground({ ...background, id: nft.id })}
                 >
                   <img
-                    src={`${filesOrigin}/${nft.previewPath}`}
+                    src={getPublicMockImageUrl(EDITOR_MOCK_NFTS[nft.id].image.path, filesOrigin)}
                     alt=""
                     width="44"
                     height="44"

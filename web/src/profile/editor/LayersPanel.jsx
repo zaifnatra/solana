@@ -136,15 +136,16 @@ export default function LayersPanel({
                   onClick={() => onSelectBlock(block.id)}
                 >
                   <span className="editor-layer-name">{label}</span>
-                  <span className="editor-layer-meta">{getBlockMeta(block)}</span>
+                  <span className="editor-layer-meta">
+                    <span
+                      className="editor-size-pill"
+                      aria-label={`Size ${block.size.w} by ${block.size.h}`}
+                    >
+                      {block.size.w}×{block.size.h}
+                    </span>{' '}
+                    {getBlockMeta(block)}
+                  </span>
                 </button>
-
-                <span
-                  className="editor-size-pill"
-                  aria-label={`Size ${block.size.w} by ${block.size.h}`}
-                >
-                  {block.size.w}×{block.size.h}
-                </span>
 
                 <div className="editor-layer-controls">
                   <button

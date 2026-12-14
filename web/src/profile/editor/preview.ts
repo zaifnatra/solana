@@ -64,16 +64,81 @@ export const EDITOR_MOCK_TOKEN_LIST: readonly PreviewTokenEntry[] = Object.entri
   amount: token.amount ?? 1,
 }));
 
-export function buildPreviewSnapshot(draft: EditorDraftRecord): Snapshot {
+const PUBLIC_MOCK_IMAGE_BY_PATH: Readonly<Record<string, string>> = {
+  'media/mock-avatar-user': 'images/user_profile.webp',
+  'media/mock-artist-kinji': 'images/artist_1.webp',
+  'media/mock-artist-kaytra': 'images/artist_2.webp',
+  'media/mock-artist-blue': 'images/artist_5.webp',
+  'media/mock-nft-1': 'images/artist_1.webp',
+  'media/mock-nft-2': 'images/artist_2.webp',
+  'media/mock-nft-3': 'images/artist_3.webp',
+  'media/mock-nft-4': 'images/artist_4.webp',
+  'media/mock-nft-5': 'images/artist_5.webp',
+};
+
+function remapMediaForPublicFallback(
+  media: Snapshot['identity']['avatar'],
+): Snapshot['identity']['avatar'] {
+  if (!media) return media;
+  const fallback = PUBLIC_MOCK_IMAGE_BY_PATH[media.path];
+  if (!fallback) return media;
+  return { ...media, path: fallback };
+}
+
+export function getPublicMockImageUrl(mediaPath: string, filesOrigin: string): string {
+  if (filesOrigin === '') {
+    const fallback = PUBLIC_MOCK_IMAGE_BY_PATH[mediaPath];
+    if (fallback) {
+      return `/${fallback}`;
+    }
+  }
+  const base = filesOrigin.replace(/\/+$/, '');
+  return `${base}/${mediaPath}/400.webp`;
+}
+
+export function buildPreviewSnapshot(
+  draft: EditorDraftRecord,
+  options: { readonly usePublicImageFallback?: boolean } = {},
+): Snapshot {
   const base = draft.isArtist ? MOCK_SNAPSHOTS.stage : MOCK_SNAPSHOTS.gallery;
+  const useFallback = Boolean(options.usePublicImageFallback);
+
+  const identity = structuredClone(base.identity);
+  if (useFallback && identity.avatar) {
+    identity.avatar = remapMediaForPublicFallback(identity.avatar);
+  }
+
+  const nfts = structuredClone(EDITOR_MOCK_NFTS);
+  if (useFallback) {
+    for (const nft of Object.values(nfts)) {
+      nft.image = remapMediaForPublicFallback(nft.image)!;
+    }
+  }
+
+  const tokens = structuredClone(EDITOR_MOCK_TOKENS);
+  if (useFallback) {
+    for (const token of Object.values(tokens)) {
+      if (token.avatar) {
+        token.avatar = remapMediaForPublicFallback(token.avatar);
+      }
+    }
+  }
+
+  const supporters =
+    draft.isArtist && base.supporters
+      ? structuredClone(base.supporters).map((s) =>
+          useFallback && s.avatar ? { ...s, avatar: remapMediaForPublicFallback(s.avatar) } : s,
+        )
+      : undefined;
+
   return {
     format: 1,
     username: base.username,
-    identity: structuredClone(base.identity),
+    identity,
     doc: structuredClone(draft.doc),
-    nfts: EDITOR_MOCK_NFTS,
-    tokens: EDITOR_MOCK_TOKENS,
-    ...(draft.isArtist && base.supporters ? { supporters: structuredClone(base.supporters) } : {}),
+    nfts,
+    tokens,
+    ...(supporters ? { supporters } : {}),
     og: structuredClone(base.og),
     publishedAt: base.publishedAt,
     holdingsAt: base.holdingsAt,
@@ -117,7 +182,8 @@ export function renderEditorPreview(
   draft: EditorDraftRecord,
   options: { readonly filesOrigin?: string; readonly locale?: Locale } = {},
 ): EditorPreviewBundle {
-  const snapshot = buildPreviewSnapshot(draft);
+  const usePublicImageFallback = options.filesOrigin === '';
+  const snapshot = buildPreviewSnapshot(draft, { usePublicImageFallback });
   const rendered = renderProfile(snapshot, buildEditorRenderOptions(draft.doc, options));
   const themeVarsCss = buildThemeVariablesCss(draft.doc);
   return { snapshot, rendered, themeVarsCss };

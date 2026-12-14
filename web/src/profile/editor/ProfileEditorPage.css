@@ -124,7 +124,7 @@
 .editor-workspace {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: 272px minmax(0, 1fr) 292px;
+  grid-template-columns: 286px minmax(0, 1fr) 292px;
   gap: 14px;
   padding: 14px 16px;
   min-height: 0;
@@ -394,6 +394,9 @@
 }
 
 .editor-layer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 0.7rem;
   color: #aaa;
   overflow: hidden;
@@ -404,11 +407,11 @@
 
 .editor-size-pill {
   flex: 0 0 auto;
-  padding: 2px 6px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  font-size: 0.7rem;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.66rem;
   font-weight: 600;
   color: #ddd;
   font-variant-numeric: tabular-nums;
@@ -992,6 +995,12 @@
 @media (max-width: 899px) {
   .editor-topbar {
     padding: 8px 12px;
+    gap: 8px 10px;
+  }
+
+  .editor-topbar-left {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .editor-title-group h1 {

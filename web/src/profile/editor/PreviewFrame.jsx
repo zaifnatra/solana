@@ -11,7 +11,12 @@ const VIEWPORT_WIDTHS = {
 
 function getFilesOrigin() {
   const configured = import.meta.env?.VITE_FILES_ORIGIN;
-  return typeof configured === 'string' && configured.trim() ? configured.trim() : '/files';
+  if (typeof configured === 'string' && configured.trim()) {
+    return configured.trim();
+  }
+  // In Vite dev, vite.profiles.ts serves /files/* (fonts + seeded mock media).
+  // In static preview/prod without VITE_FILES_ORIGIN, fall back to public /images/*.
+  return import.meta.env?.DEV ? '/files' : '';
 }
 
 function ensureStyleElement(doc, attrName) {

@@ -20,7 +20,8 @@
     "build:profile-assets": "node src/profile/build-assets.ts",
     "check:profile-budgets": "node src/profile/check-budgets.ts",
     "test:recovery:browser": "node scripts/recovery-browser.mjs",
-    "test:devnet:browser": "node scripts/devnet-browser-smoke.mjs"
+    "test:devnet:browser": "node scripts/devnet-browser-smoke.mjs",
+    "test:editor:browser": "node scripts/editor-browser.mjs"
   },
   "dependencies": {
     "@solana/wallet-adapter-base": "^0.9.27",
