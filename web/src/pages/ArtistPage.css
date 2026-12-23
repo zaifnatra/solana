@@ -1,5 +1,5 @@
 .artist-back {
-  color: #ddd;
+  color: #536361;
   font-size: 0.9rem;
 }
 .artist-about-heading {
@@ -17,7 +17,7 @@
 .artist-bio {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: #ddd;
+  color: #536361;
   line-height: 1.7;
 }
 .artist-links {
@@ -47,4 +47,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.artist-about-heading h2 {
+  min-width: 0;
+}
+.artist-edit-form fieldset {
+  border: 1px solid #002b3133;
+  border-radius: 4px;
+  padding: 16px;
+}
+.artist-featured {
+  border-top: 2px solid #8a744a;
 }

@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './BackgroundVideo.css';
 
+const poster = '/images/background-poster.webp';
+
 export default function BackgroundVideo() {
+  const video = useRef(null);
   const [reducedMotion, setReducedMotion] = useState(
     () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
@@ -11,22 +14,48 @@ export default function BackgroundVideo() {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
+
+  const still = reducedMotion || navigator.connection?.saveData;
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    let visible = false;
+    const update = () => {
+      if (visible && !document.hidden) {
+        // Playback may be blocked by the browser. The poster stays visible.
+        element.play().catch(() => {});
+      } else {
+        element.pause();
+      }
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      update();
+    });
+    observer.observe(element);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', update);
+      element.pause();
+    };
+  }, [still]);
+
   return (
     <div className="video-background-container" aria-hidden="true">
-      {reducedMotion ? (
-        <img className="app-bg-video" src="/images/background-poster.webp" alt="" />
+      {still ? (
+        <img className="app-bg-video" src={poster} alt="" />
       ) : (
         <video
+          ref={video}
           className="app-bg-video"
-          autoPlay
           loop
           muted
           playsInline
-          preload="metadata"
-          poster="/images/background-poster.webp"
-        >
-          <source src="/images/background.mp4" type="video/mp4" />
-        </video>
+          preload="none"
+          poster={poster}
+          src="/images/sky.mp4"
+        />
       )}
       <div className="video-gradient-overlay" />
     </div>

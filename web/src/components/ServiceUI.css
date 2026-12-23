@@ -1,6 +1,6 @@
 .paper-indicator {
   display: block;
-  color: #aab0ff;
+  color: #536361;
   font-size: 0.62rem;
   letter-spacing: 0.06em;
   font-weight: 500;
@@ -11,11 +11,11 @@
   max-height: calc(100dvh - 48px);
   box-sizing: border-box;
   padding: 24px;
-  color: #eee;
-  background: rgba(30, 30, 30, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 16px;
-  backdrop-filter: blur(10px);
+  color: #001d21;
+  background: #ffffff;
+  border: 1px solid #002b3133;
+  border-radius: 6px;
+  backdrop-filter: none;
   overflow-y: auto;
 }
 .glass-dialog::backdrop {
@@ -42,17 +42,17 @@
   border-radius: 50%;
 }
 .service-muted {
-  color: #aaa;
+  color: #536361;
   font-size: 0.85rem;
   line-height: 1.6;
 }
 .service-error {
-  color: #ff6b6b;
+  color: #a52b35;
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
 .service-success {
-  color: #4cd964;
+  color: #22654b;
   font-size: 0.85rem;
 }
 .service-notice {
@@ -61,9 +61,9 @@
   max-width: 600px;
   margin: 12px auto;
   padding: 12px 20px;
-  background: rgba(30, 30, 30, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #002b3133;
+  border-radius: 4px;
   box-sizing: border-box;
   font-size: 0.85rem;
 }
@@ -77,25 +77,26 @@
   font-size: 0.9rem;
 }
 .buy-button {
-  background: linear-gradient(45deg, #4caf50, #45a049);
+  background: #001d21;
   color: #fff;
 }
 .buy-button:hover {
-  background: linear-gradient(45deg, #4caf50, #45a049);
+  background: #001d21;
 }
 .service-panel {
-  background: rgba(30, 30, 30, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 16px;
-  backdrop-filter: blur(10px);
-  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #002b3133;
+  border-radius: 6px;
+  backdrop-filter: none;
+  padding: 28px;
 }
 .service-column {
   position: relative;
   z-index: 1;
-  max-width: 600px;
+  width: min(680px, 92%);
+  box-sizing: border-box;
   margin: auto;
-  padding: 20px 20px 100px;
+  padding: 32px 0 100px;
   display: grid;
   gap: 20px;
 }
@@ -107,7 +108,8 @@
 }
 .service-page {
   min-height: 100vh;
-  color: white;
+  color: #001d21;
+  background: #f9f9f7;
 }
 .service-content {
   position: relative;
@@ -122,7 +124,7 @@
   display: grid;
   gap: 6px;
   font-size: 0.85rem;
-  color: #ddd;
+  color: #536361;
 }
 .service-form input,
 .service-form textarea,
@@ -130,10 +132,10 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid #444;
-  color: #fff;
-  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #002b3155;
+  color: #001d21;
+  border-radius: 4px;
   padding: 12px;
   font: inherit;
 }
@@ -145,11 +147,12 @@
 .service-form textarea:focus-visible,
 .service-form select:focus-visible,
 .custom-number-input:focus-visible {
-  outline: 2px solid #646cff;
+  outline: 2px solid #5955ff;
   outline-offset: 2px;
 }
 .service-form button:disabled,
-button:disabled {
+.glass-dialog button:disabled,
+.service-page button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
@@ -164,25 +167,25 @@ button:disabled {
   font-size: 0.9rem;
 }
 .quote-list dt {
-  color: #aaa;
+  color: #536361;
 }
 .quote-list dd {
   margin: 0;
   text-align: right;
 }
 .quote-list .quote-total {
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 1px solid #002b3133;
   margin-top: 8px;
   padding-top: 16px;
 }
 .quote-total dt,
 .quote-total dd {
-  color: #fff;
+  color: #001d21;
   font-weight: 700;
 }
 .receipt-id {
   display: block;
-  color: #aaa;
+  color: #536361;
   overflow-wrap: anywhere;
   font-size: 0.75rem;
 }
@@ -197,7 +200,7 @@ button:disabled {
 }
 .release-item {
   padding: 16px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid #002b3133;
 }
 .release-item p {
   white-space: pre-wrap;
@@ -206,7 +209,7 @@ button:disabled {
 .release-item time {
   display: block;
   font-size: 0.75rem;
-  color: #888;
+  color: #536361;
 }
 .release-item audio {
   display: block;
@@ -221,7 +224,7 @@ button:disabled {
   margin-bottom: 10px;
 }
 .empty-state p {
-  color: #aaa;
+  color: #536361;
 }
 .sr-only {
   position: absolute;
@@ -246,11 +249,89 @@ button:disabled {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  .service-page *,
+  .service-page *::before,
+  .service-page *::after,
+  .glass-dialog *,
+  .glass-dialog *::before,
+  .glass-dialog *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+.service-panel h2,
+.service-panel h3,
+.profile-intro h2,
+.glass-dialog h2 {
+  color: #001d21;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.service-panel h2 {
+  font-size: 1.65rem;
+}
+.service-panel button,
+.glass-dialog button,
+.service-notice button {
+  border: 1px solid #002b3155;
+  background: transparent;
+  color: #001d21;
+  border-radius: 4px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.service-panel button:hover,
+.glass-dialog button:hover,
+.service-notice button:hover {
+  background: #eef0ed;
+  border-color: #001d21;
+}
+.service-panel .buy-button,
+.glass-dialog .buy-button,
+.glass-dialog .service-button,
+.service-panel .service-button {
+  background: #001d21;
+  color: #fff;
+}
+.service-panel .buy-button:hover,
+.glass-dialog .buy-button:hover,
+.glass-dialog .service-button:hover,
+.service-panel .service-button:hover {
+  background: #193c40;
+  color: #fff;
+}
+.service-panel a,
+.glass-dialog a,
+.artist-back {
+  color: #001d21;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.service-panel a:hover,
+.glass-dialog a:hover,
+.artist-back:hover {
+  color: #5955ff;
+  text-shadow: none;
+}
+.service-panel button:focus-visible,
+.glass-dialog button:focus-visible,
+.service-panel a:focus-visible,
+.glass-dialog a:focus-visible {
+  outline: 2px solid #5955ff;
+  outline-offset: 3px;
+}
+.quote-list {
+  font-variant-numeric: tabular-nums;
+}
+.quote-list dd {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.service-notice {
+  color: #001d21;
+  width: min(680px, 92%);
 }

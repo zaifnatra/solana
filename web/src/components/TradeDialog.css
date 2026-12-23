@@ -4,7 +4,7 @@
 .trade-quantity-editor label {
   display: block;
   margin-bottom: 8px;
-  color: #ddd;
+  color: #536361;
   font-size: 0.85rem;
 }
 .trade-quantity-row {
@@ -17,14 +17,14 @@
   width: 100px;
   min-width: 80px;
   padding: 12px;
-  border: 1px solid #444;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.4);
-  color: #fff;
+  border: 1px solid #002b3155;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #001d21;
   font: inherit;
 }
 .trade-quantity-row input:focus-visible {
-  outline: 2px solid #646cff;
+  outline: 2px solid #5955ff;
   outline-offset: 2px;
 }
 .trade-quantity-presets {
