@@ -11,6 +11,7 @@ dependencies (`npm ci` in each JS project) before running its checks.
 | --- | --- | --- |
 | Docs and local Markdown links | root | `python3 scripts/check-docs.py` |
 | Frontend | `web/` | `npm run lint`, `npm run build`, `npm run test:devnet` |
+| Devnet IDL parity | `web/` | `MTL_ENGINE_IDL=../engine/target/idl/sol_proj.json npm run test:devnet:idl` (after `anchor build`; skips locally if absent, fails in CI if missing) |
 | Formatting | `web/` | `npm run format:check` |
 | Rust service | `service/` | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` |
 | Backup/devnet preparation | root | `python3 -m unittest discover -s deploy -p 'test_*.py'` |
