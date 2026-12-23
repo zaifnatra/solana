@@ -18,10 +18,13 @@ describes the source; it does not certify which revision a remote host is runnin
 | Work on the frontend and API with hot reload | `make dev` → http://localhost:5173 |
 | Build and run the complete app locally | `make up` → http://localhost:8080 |
 | Build your own image | `make image` → `mtl-minted:local` |
-| Host a public instance | Follow [the production setup](docs/DEPLOYMENT.md) using `compose.production.yaml` |
+| Host a public instance | Build or pull an image, then supply your own TLS, gateway and environment configuration |
 
-The Dockerfile, Compose files, deployment templates and CI workflows are public
-alongside the application source. Local development uses your own database and
+The Dockerfile, local Compose files and CI workflows are public alongside the
+application source. The production runtime bundle that serves
+`mtl-minted.duckdns.org` — its Compose file, gateway configuration, environment
+template and monitoring stack — is maintained privately and is not required to
+develop, build or self-host this application. Local development uses your own database and
 runs on your machine. Each hosted instance keeps its environment configuration,
 credentials, database and backups private; example configuration is included in
 the repository. See [Contributing](CONTRIBUTING.md) for the development workflow.
@@ -144,9 +147,10 @@ The [DigitalOcean plan](docs/DIGITALOCEAN_PLAN.md) is historical deployment plan
 not a live infrastructure inventory or current price quote.
 
 CI prepares multiarchitecture GHCR images with build provenance and SBOMs.
-Publishing is a deliberate release/manual action. Production pulls a pinned image
-digest and stores SQLite in a persistent volume. Configure a domain, TLS, backups,
-and monitoring before public use. No cloud resources are created by this repo.
+Publishing is a deliberate release/manual action. A deployment pulls a pinned
+image digest and keeps its database on durable storage. Configure a domain, TLS,
+backups and monitoring before public use; this repository ships none of those for
+a specific host. No cloud resources are created by this repo.
 
 See the [API reference](docs/API.md) and [architecture](docs/ARCHITECTURE.md).
 

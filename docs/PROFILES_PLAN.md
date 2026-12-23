@@ -568,7 +568,7 @@ script-src https://files.<domain>/js/price-<hash>.js; connect-src 'self'
 
 ### New configuration
 
-Rust does not load `.env` files, and production Compose forwards only the variables it names. Each variable below needs an entry in `compose.production.yaml`, `deploy/production.env.example`, and `docs/CONFIGURATION.md`.
+Rust does not load `.env` files, and Compose forwards only the variables it names. Each variable below needs an entry in `docs/CONFIGURATION.md` and in the Compose file and environment template of whatever deployment runs it; for the maintained deployment those two files are private.
 
 | Variable | Read by | Holds |
 |---|---|---|

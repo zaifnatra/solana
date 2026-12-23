@@ -4,6 +4,12 @@
 service from SQLite to DigitalOcean Managed PostgreSQL, and adding Prometheus and
 Grafana monitoring. It was written against `main` at `6807054` (schema 5).
 
+> **Scope note.** This document is kept as the plan of record and still names paths
+> such as `compose.production.yaml` and `deploy/monitoring/` as they stood when it
+> was written. Those production and monitoring files are now maintained privately
+> and no longer exist in this repository. The service-side phases described here
+> are public; the deployment and monitoring phases are not.
+
 This reverses a documented decision: [DigitalOcean plan](DIGITALOCEAN_PLAN.md),
 [database](DATABASE.md), the [profiles plan](PROFILES_PLAN.md) and
 [analytics](ANALYTICS.md) all assume one SQLite file on one host. All four decisions
