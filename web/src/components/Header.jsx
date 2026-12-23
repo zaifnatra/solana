@@ -147,9 +147,7 @@ export default function Header({ title, devnet = false }) {
           <h1 className="header-title">
             {discover ? (
               <>
-                Discover
-                <br />
-                <em>artists.</em>
+                <span>Discover</span> <span>artists.</span>
               </>
             ) : (
               title || 'Social Hub'
@@ -157,7 +155,7 @@ export default function Header({ title, devnet = false }) {
           </h1>
           {discover && (
             <p className="hero-description">
-              Follow artists and collect their tokens.
+              Follow new releases and collect artist tokens.
               <br />
               Start with 100 practice SOL.
             </p>
