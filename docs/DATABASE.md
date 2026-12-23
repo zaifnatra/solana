@@ -30,12 +30,13 @@ Foreign keys have no cascading delete behavior. There is no account deletion API
 `AppState::open` opens the file, enables WAL, foreign keys, FULL synchronous writes
 and a five-second busy timeout, then takes one `IMMEDIATE` transaction:
 
-1. Read `PRAGMA user_version`; reject versions newer than 5.
+1. Read `PRAGMA user_version`; reject versions newer than 6.
 2. Apply missing migrations in order: v1 trading tables and legacy markets; v2
    profiles/social tables and separately named showcase markets; v3 audit journal.
 3. Backfill v3 receipt chains in trade insertion order when upgrading older data.
 4. Add v4 artist featuring and v5 analytics outbox. Backfill one v5 event per
    historical receipt in insertion order, without modifying the receipt or hash.
+   Add the v6 `trades_symbol_time` index on `trades(symbol, created_at)`.
 5. Verify audit consistency, then commit and allow the HTTP listener to start.
 
 A failed migration/check rolls back the transaction and prevents startup. Existing

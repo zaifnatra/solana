@@ -259,6 +259,15 @@ workflow for each release; do not infer current deployment status from old QA no
 
 ## Schema upgrades and audit migration
 
+Schema 6 indexes trades by market with `trades_symbol_time` on
+`trades(symbol, created_at)`. It changes no rows, so receipts, audit hashes and
+balances stay as they were. Building the index adds startup work proportional to
+historical trade count; take and verify a backup before the upgrade. An older
+service rejects schema 6, so rollback requires a compatible pre-upgrade backup in
+a new volume. The matching audit CLI accepts schemas 3–6. PostgreSQL does not
+migrate at startup: run this revision's `mtl-migrate` before starting it, because
+startup requires schema 6.
+
 Schema 5 adds a private paper-trade analytics outbox and backfills one event per
 existing receipt in insertion order. It leaves receipts, audit hashes and balances
 unchanged. The event payload contains market-level data only. No Kafka connection
@@ -270,7 +279,7 @@ pre-upgrade backup in a new volume. The matching audit CLI accepts schemas 3–5
 Schema 4 adds a nullable featured-release reference and artist-page editing. It
 preserves existing artists, releases, trading balances and audit hashes; no release
 is featured automatically. Take a verified backup before upgrading. The current
-audit CLI accepts schemas 3–5; older service revisions reject schema 4, so a
+audit CLI accepts schemas 3–6; older service revisions reject schema 4, so a
 rollback requires the compatible pre-upgrade backup in a new volume.
 
 Use the deployment scripts from the same revision as the image. The new runtime

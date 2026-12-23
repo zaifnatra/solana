@@ -346,3 +346,151 @@ fn release_cap_replays_and_followed_feed_remain_account_scoped() {
         empty
     );
 }
+
+fn seed_pg_artists(db: &Database, entries: &[(String, i64)]) {
+    let mut conn = db.pool().get().unwrap();
+    let mut tx = conn.transaction().unwrap();
+    for (symbol, created_at) in entries {
+        let name = format!("Artist {symbol}");
+        let username = format!("@{}", symbol.to_ascii_lowercase());
+        tx.execute(
+            "INSERT INTO markets(symbol,name,genre) VALUES($1,$2,'Jazz')",
+            &[symbol, &name],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO artists(symbol,username,description,bio,image_url,is_demo,created_at) VALUES($1,$2,'Seeded test artist','','/images/user_profile.webp',FALSE,$3)",
+            &[symbol, &username, created_at],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+}
+
+#[test]
+fn artist_list_pagination_cap_walk_stability_and_validation() {
+    let Some(db) = Database::new() else { return };
+    let entries: Vec<(String, i64)> = (0_i64..105)
+        .map(|i| (format!("ART{i:04}"), 2_000 + i / 4))
+        .collect();
+    seed_pg_artists(&db, &entries);
+
+    // Old clients send no paging parameters and still get every artist.
+    let all = db.expect("GET", "/api/v1/artists", "", Value::Null, StatusCode::OK);
+    assert_eq!(all["artists"].as_array().unwrap().len(), 110);
+    assert!(all["next_cursor"].is_null());
+
+    let first = db.expect(
+        "GET",
+        "/api/v1/artists?limit=50",
+        "",
+        Value::Null,
+        StatusCode::OK,
+    );
+    assert_eq!(first["mode"], "paper");
+    let first_artists = first["artists"].as_array().unwrap();
+    assert_eq!(first_artists.len(), 50);
+    assert!(first["next_cursor"].is_string());
+    let demo_symbols: Vec<&str> = first_artists
+        .iter()
+        .take(5)
+        .map(|a| a["symbol"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        demo_symbols,
+        vec!["KINJI", "KAYTRA", "LEAN", "TECCA", "BLUE"]
+    );
+
+    let capped = db.expect(
+        "GET",
+        "/api/v1/artists?limit=250",
+        "",
+        Value::Null,
+        StatusCode::OK,
+    );
+    assert_eq!(capped["artists"].as_array().unwrap().len(), 100);
+    assert!(capped["next_cursor"].is_string());
+
+    let mut walked = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let uri = match &cursor {
+            Some(token) => format!("/api/v1/artists?limit=30&cursor={token}"),
+            None => "/api/v1/artists?limit=30".to_owned(),
+        };
+        let body = db.expect("GET", &uri, "", Value::Null, StatusCode::OK);
+        for artist in body["artists"].as_array().unwrap() {
+            walked.push(artist["symbol"].as_str().unwrap().to_owned());
+        }
+        cursor = body["next_cursor"].as_str().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(walked.len(), 110);
+    let unique: std::collections::HashSet<&String> = walked.iter().collect();
+    assert_eq!(unique.len(), 110);
+
+    let mut mid_walk = Vec::new();
+    let p1 = db.expect(
+        "GET",
+        "/api/v1/artists?limit=4",
+        "",
+        Value::Null,
+        StatusCode::OK,
+    );
+    for artist in p1["artists"].as_array().unwrap() {
+        mid_walk.push(artist["symbol"].as_str().unwrap().to_owned());
+    }
+    let c1 = p1["next_cursor"].as_str().unwrap().to_owned();
+    let p2 = db.expect(
+        "GET",
+        &format!("/api/v1/artists?limit=4&cursor={c1}"),
+        "",
+        Value::Null,
+        StatusCode::OK,
+    );
+    for artist in p2["artists"].as_array().unwrap() {
+        mid_walk.push(artist["symbol"].as_str().unwrap().to_owned());
+    }
+    let mut next = p2["next_cursor"].as_str().map(str::to_owned);
+    assert!(next.is_some());
+
+    seed_pg_artists(
+        &db,
+        &[("NEWEST".to_owned(), 9_999), ("AAA000".to_owned(), 2_025)],
+    );
+
+    while let Some(token) = next {
+        let body = db.expect(
+            "GET",
+            &format!("/api/v1/artists?limit=30&cursor={token}"),
+            "",
+            Value::Null,
+            StatusCode::OK,
+        );
+        for artist in body["artists"].as_array().unwrap() {
+            mid_walk.push(artist["symbol"].as_str().unwrap().to_owned());
+        }
+        next = body["next_cursor"].as_str().map(str::to_owned);
+    }
+    assert_eq!(mid_walk, walked);
+
+    let oversized = format!("/api/v1/artists?cursor={}", "A".repeat(300));
+    for path in [
+        "/api/v1/artists?cursor=",
+        "/api/v1/artists?cursor=not-a-cursor!!!",
+        "/api/v1/artists?cursor=e30",
+        "/api/v1/artists?cursor=eyJ2IjoyLCJjcmVhdGVkX2F0IjowLCJzeW1ib2wiOiJLSU5KSSJ9",
+        "/api/v1/artists?cursor=eyJ2IjoxLCJjcmVhdGVkX2F0IjowLCJzeW1ib2wiOiJiYWQhIn0",
+        &oversized,
+        "/api/v1/artists?limit=",
+        "/api/v1/artists?limit=0",
+        "/api/v1/artists?limit=-1",
+        "/api/v1/artists?limit=abc",
+    ] {
+        let (status, body) = db.call("GET", path, "", Value::Null);
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+        assert!(body["error"].is_string(), "{path}: {body}");
+    }
+}
