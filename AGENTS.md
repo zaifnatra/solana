@@ -1,6 +1,6 @@
-# Working in MTL Minted
+# Working in Puul
 
-MTL Minted is an artist-discovery app with persistent **paper trading**. An optional
+Puul is an artist-discovery app with persistent **paper trading**. An optional
 devnet page uses wallet-signed test transactions. These are separate execution paths.
 There is no Supabase dependency, password login, real-money mode, or Node API server.
 

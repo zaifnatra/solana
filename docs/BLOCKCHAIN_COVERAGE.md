@@ -1,4 +1,4 @@
-# Blockchain concepts in MTL Minted
+# Blockchain concepts in Puul
 
 This maps the supplied SOEN 321 “Blockchain overview” lecture (Set 10, 20 pages)
 to this repository. The lecture is reference material; its PDF is not redistributed.

@@ -67,18 +67,8 @@ export default function Header({ title, devnet = false }) {
   return (
     <>
       <header className="app-header">
-        <Link className="brand" to="/" aria-label="MTL Minted home">
-          <svg className="brand-symbol" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-            <path
-              d="M5 30V10l10 12 5-12 5 12 10-12v20M5 30l10-8 5 8 5-8 10 8"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span className="brand-type">
-            mtl<span>minted</span>
-          </span>
+        <Link className="brand" to="/" aria-label="Puul home">
+          <span className="brand-type">puul</span>
         </Link>
         <Navbar desktop />
         <div className="header-actions">
@@ -143,7 +133,7 @@ export default function Header({ title, devnet = false }) {
         aria-label={discover ? 'Discover artists' : undefined}
       >
         <div className="heading-copy">
-          {discover && <span className="header-eyebrow">MTL MINTED / ARTIST DIRECTORY</span>}
+          {discover && <span className="header-eyebrow">PUUL / ARTIST DIRECTORY</span>}
           <h1 className="header-title">
             {discover ? (
               <>

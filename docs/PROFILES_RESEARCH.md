@@ -84,7 +84,7 @@ Headers verified on `/u/demo` and `/u/artist-demo`:
 ## 4. Embedded wallet provider comparison (0.4)
 
 Requirements from [PROFILES_PLAN.md §10 & §14](PROFILES_PLAN.md#14-open-questions):
-1. Accepts MTL Minted's own sign-in via **custom JWT + JWKS** (`/.well-known/jwks.json`) so there is only one session system.
+1. Accepts Puul's own sign-in via **custom JWT + JWKS** (`/.well-known/jwks.json`) so there is only one session system.
 2. First-class **Solana** (`ed25519`) embedded wallet support.
 3. Supports **user key export** (no permanent lock-in).
 4. Minimal client bundle impact and lazy-loadable only on sign-in / wallet flows.
@@ -113,7 +113,7 @@ Checked on 2026-12-12 against official documentation and live npm registry metad
 
 ## 5. Solana DAS provider comparison (0.5)
 
-MTL Minted uses two Metaplex DAS JSON-RPC methods from the Rust service only (server-side, key never exposed to browsers):
+Puul uses two Metaplex DAS JSON-RPC methods from the Rust service only (server-side, key never exposed to browsers):
 - `getAssetsByOwner` — paged by the editor's NFT picker (rate-limited per account).
 - `getAssetBatch` — one call per publish and per background refresh (up to 62 assets per profile; max 1 refresh per 15 minutes per visited profile = ≤ 96 calls/day/profile; 0 calls for profiles without NFTs).
 
@@ -127,7 +127,7 @@ Checked on 2026-12-12 against official provider documentation and pricing schedu
 | **Triton One (`rpcpool`)** | **None** ($50 prepaid stablecoin deposit minimum) | Flexible / un-gated burst limits | Flat PAYG: **$50 / 1M Metaplex API calls** + **$0.08 / GB** egress | **$0.000050 / call** + bandwidth | No | [Triton One DAS docs](https://docs.triton.one/), [Triton One pricing](https://triton.one/pricing) |
 | **Shyft** | Limited dev gateway; focused on gRPC streaming & GraphQL SuperIndexers (production tiers from **~$199/mo**) | Concurrency / RPS throttled (~10 RPS entry) | Plan/stream-based rather than standard DAS credit table | Higher entry floor (~$199/mo) | No | [Shyft docs & pricing](https://shyft.to/pricing) |
 
-### Cost math for MTL Minted
+### Cost math for Puul
 
 - **100 active NFT profiles** refreshing on visits (worst case 96 refreshes/day × 30 days = 2,880 `getAssetBatch` calls/profile/month; realistic active traffic ~5–15 refreshes/day = 150–450 calls/profile/month):
   - Realistic: **15,000–45,000 DAS calls/month** → **$0/mo** on Helius Free (100,000 DAS calls/mo) or Alchemy Free (62,500 calls/mo).

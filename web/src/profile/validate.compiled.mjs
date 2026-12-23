@@ -20,7 +20,7 @@ export const validateProfileSchema = validate52;
 const schema19 = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   $id: 'https://mtlminted.com/schemas/profile.schema.json',
-  title: 'MTL Minted Profile Document',
+  title: 'Puul Profile Document',
   type: 'object',
   additionalProperties: false,
   required: ['version', 'theme', 'background', 'blocks'],
@@ -6489,7 +6489,7 @@ export const validateSnapshotSchema = validate132;
 const schema41 = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   $id: 'https://mtlminted.com/schemas/snapshot.schema.json',
-  title: 'MTL Minted Published Profile Snapshot',
+  title: 'Puul Published Profile Snapshot',
   type: 'object',
   additionalProperties: false,
   required: [

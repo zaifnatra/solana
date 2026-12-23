@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mtlminted.com/schemas/snapshot.schema.json",
-  "title": "MTL Minted Published Profile Snapshot",
+  "title": "Puul Published Profile Snapshot",
   "type": "object",
   "additionalProperties": false,
   "required": [

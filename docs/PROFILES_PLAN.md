@@ -1,6 +1,6 @@
 # Customizable profiles: architecture and build plan
 
-Every MTL Minted account gets a page at `/u/username`: a small digital gallery that the owner arranges and styles, and that anyone can open without a wallet. This file is the plan for that page, its editor, and the code around it.
+Every Puul account gets a page at `/u/username`: a small digital gallery that the owner arranges and styles, and that anyone can open without a wallet. This file is the plan for that page, its editor, and the code around it.
 
 **Status: plan.** Nothing here is built yet. The other guides in `docs/` describe the current code; this one describes changes to it.
 
@@ -12,7 +12,7 @@ Labels used below:
 
 ## 1. Vision
 
-From the project description: *a large part of owning things is being able to show them off.* Today that takes a wallet login or a screenshot. MTL Minted gives each person a link instead.
+From the project description: *a large part of owning things is being able to show them off.* Today that takes a wallet login or a screenshot. Puul gives each person a link instead.
 
 Four rules follow from that:
 
@@ -250,7 +250,7 @@ Only validated colors, numbers, known font ids, and paths we generated reach thi
 
 **Readability.** The editor shows a warning when text contrast is below 4.5:1 and offers a one-click fix. It does not block the choice. The one exception is the `trade` block: the price and the Buy and Sell labels always keep 4.5:1 contrast and cannot be hidden, because people spend money there.
 
-**App chrome stays fixed.** The renderer adds a small MTL Minted bar (home link, Report, and "Make your own") whose styles theme variables cannot reach. Header, navigation, sign-in, wallet prompts, and trading all stay in the app. A profile can never restyle or imitate them.
+**App chrome stays fixed.** The renderer adds a small Puul bar (home link, Report, and "Make your own") whose styles theme variables cannot reach. Header, navigation, sign-in, wallet prompts, and trading all stay in the app. A profile can never restyle or imitate them.
 
 **Fonts.** About 20 open-license fonts, self-hosted as subset WOFF2 on `files.<domain>`, and loaded only when used. Cover sans, serif, mono, display, and handwriting, and check French accents in each one.
 
@@ -519,7 +519,7 @@ Copies run in the background, two at a time, outside `AppState::run`, and entire
 
 ### Link previews
 
-People will share profiles in Discord, iMessage, X, and Instagram bios, and those previews never run JavaScript. Each page has `og:title`, `og:description` (the start of the Bio block, or "@username on MTL Minted"), `og:image`, and `twitter:card` set to `summary_large_image`. The image is a 1200×630 PNG card that the service draws with `resvg` from an SVG template: name, username, picture, up to three NFTs, and the theme colors. The 404 page has none of these tags.
+People will share profiles in Discord, iMessage, X, and Instagram bios, and those previews never run JavaScript. Each page has `og:title`, `og:description` (the start of the Bio block, or "@username on Puul"), `og:image`, and `twitter:card` set to `summary_large_image`. The image is a 1200×630 PNG card that the service draws with `resvg` from an SVG template: name, username, picture, up to three NFTs, and the theme colors. The 404 page has none of these tags.
 
 ## 11. Safety
 
@@ -532,7 +532,7 @@ People will share profiles in Discord, iMessage, X, and Instagram bios, and thos
 | Session theft | `HttpOnly` cookie, JSON-only changes with an `Origin` check, and no third-party code on any page |
 | Sign-in replay | SIWS nonces are single-use, expire in 5 minutes, and name our domain |
 | Dangerous links | `https` only, `rel="noopener nofollow ugc"`, destination domain shown |
-| Impersonation | Unique ASCII usernames, reserved names, a fixed MTL Minted bar on every profile, and trading only inside the app |
+| Impersonation | Unique ASCII usernames, reserved names, a fixed Puul bar on every profile, and trading only inside the app |
 | Illegal or abusive content | Report link on each profile. Block by asset id or account. A takedown deletes the snapshot and the account's uploaded media, originals included, and purges those files from Cloudflare's cache |
 | Showing NFTs you don't own | Ownership checked at publish and at each refresh |
 | Uploaded profile pictures | Re-encoded, metadata removed, 5 MB limit |
