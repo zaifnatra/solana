@@ -14,7 +14,7 @@ Source: `service/src/main.rs`, `lib.rs`; example: `service/.env.example`.
 | --- | --- | --- |
 | `MTL_BIND` | `127.0.0.1:8080` | Listener; container images use `0.0.0.0:8080` |
 | `MTL_DATABASE` | `mtl.sqlite3` | SQLite file; containers use `/data/mtl.sqlite3`; parent must be writable |
-| `MTL_DATABASE_URL` | unset | When set, serve from PostgreSQL instead of SQLite. Use the private cluster hostname, `sslmode=require`, and the `mtl_app` role. Startup verifies schema version 5 and the audit journal; it does not run migrations |
+| `MTL_DATABASE_URL` | unset | When set, serve from PostgreSQL instead of SQLite. Use the private cluster hostname, `sslmode=require`, and the `mtl_app` role. Startup verifies schema version 6 and the audit journal; it does not run migrations |
 | `MTL_DATABASE_CA_FILE` | unset | Required with PostgreSQL: path to the provider CA PEM, mounted read-only into the container. The driver verifies both the CA and hostname |
 | `MTL_DATABASE_POOL_SIZE` | `8` | PostgreSQL connections; integer 1–16 |
 | `MTL_ALLOW_INSECURE_LOCAL_DB` | unset | Set to `1` only with a disposable local Unix socket or loopback PostgreSQL test server; allows `sslmode=disable` there |
@@ -28,8 +28,10 @@ image. Release/production Compose pass the account cap and log filter. Exporting
 an arbitrary service variable on the host does not automatically forward it into
 a container: change an explicit local Compose override when needed.
 
-Apply the PostgreSQL baseline with the dedicated schema owner before starting the
-PostgreSQL service: `cargo run --locked --bin mtl-migrate`. The migrator uses
+Apply PostgreSQL migrations with the dedicated schema owner before starting the
+PostgreSQL service, and again before starting any upgrade that adds one:
+`cargo run --locked --bin mtl-migrate`. It applies the schema 5 baseline to an
+empty database, then each later migration. The migrator uses
 `MTL_DATABASE_URL` and `MTL_DATABASE_CA_FILE`, and exits if the schema is newer
 than this build. The service role must not have DDL privileges. Do not set the
 PostgreSQL variables in production Compose until the import and cutover rehearsal
