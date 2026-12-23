@@ -7,6 +7,14 @@
 
 You cannot push to `main` directly. Every change goes through a pull request.
 
+## Picking up work
+
+Assign yourself to an issue before you start working on it, and check the
+"Files this will touch" section of other assigned issues to avoid overlapping
+edits. For the full coordination rules (claiming, claiming files, draft PRs,
+and releasing work), see the pinned coordination issue
+[#32](https://github.com/zaifnatra/solana/issues/32).
+
 ## Checks
 
 For a first checkout, follow [development](docs/DEVELOPMENT.md). The

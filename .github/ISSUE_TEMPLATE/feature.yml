@@ -1,0 +1,65 @@
+name: Feature request
+description: Propose a new feature or enhancement.
+labels:
+  - enhancement
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Select every area this feature affects.
+      multiple: true
+      options:
+        - engine
+        - staging
+        - service
+        - web
+        - deploy
+        - docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What do you want to add or change, and why is it needed?
+    validations:
+      required: true
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Files this will touch
+      description: "Scope: list the files or directories this issue owns so parallel work does not collide."
+      placeholder: |
+        - path/to/file
+    validations:
+      required: true
+
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this issue explicitly will not change.
+    validations:
+      required: false
+
+  - type: textarea
+    id: depends-on
+    attributes:
+      label: Depends on
+      description: Related issue or PR numbers that must land first, if any.
+      placeholder: None
+    validations:
+      required: false
+
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: Concrete acceptance criteria and checks that prove this issue is complete.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
