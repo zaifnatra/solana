@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import GlassDialog from './GlassDialog';
 import { DEVNET_ENABLED } from '../devnet/config';
 import './Header.css';
+import Navbar from './Navbar';
 
 const LazyWalletPromptButton = lazy(() =>
   import('./WalletProviders').then((module) => ({ default: module.WalletPromptButton })),
@@ -62,15 +63,24 @@ export default function Header({ title, devnet = false }) {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [showDropdown]);
+  const discover = title === 'Discover';
   return (
     <>
       <header className="app-header">
-        <div>
-          <h1 className="header-title">{title || 'Social Hub'}</h1>
-          <span className="paper-indicator">
-            {devnet ? 'SOLANA DEVNET · TEST FUNDS' : 'PAPER MODE · PRACTICE FUNDS'}
+        <Link className="brand" to="/" aria-label="MTL Minted home">
+          <svg className="brand-symbol" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+            <path
+              d="M5 30V10l10 12 5-12 5 12 10-12v20M5 30l10-8 5 8 5-8 10 8"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span className="brand-type">
+            mtl<span>minted</span>
           </span>
-        </div>
+        </Link>
+        <Navbar desktop />
         <div className="header-actions">
           {!devnet && <HeaderWalletTrigger />}
           <div className="profile-menu-container">
@@ -128,6 +138,35 @@ export default function Header({ title, devnet = false }) {
           <div className="dropdown-backdrop" onClick={() => setShowDropdown(false)} />
         )}
       </header>
+      <section
+        className={`page-heading ${discover ? 'discovery-hero' : ''}`}
+        aria-label={discover ? 'Discover artists' : undefined}
+      >
+        <div className="heading-copy">
+          {discover && <span className="header-eyebrow">MTL MINTED / ARTIST DIRECTORY</span>}
+          <h1 className="header-title">
+            {discover ? (
+              <>
+                Discover
+                <br />
+                <em>artists.</em>
+              </>
+            ) : (
+              title || 'Social Hub'
+            )}
+          </h1>
+          {discover && (
+            <p className="hero-description">
+              Follow artists and collect their tokens.
+              <br />
+              Start with 100 practice SOL.
+            </p>
+          )}
+          <span className="paper-indicator">
+            {devnet ? 'SOLANA DEVNET · TEST FUNDS' : 'PAPER MODE · PRACTICE FUNDS'}
+          </span>
+        </div>
+      </section>
       {help && (
         <GlassDialog title="How MTL works" onClose={() => setHelp(false)}>
           <p>

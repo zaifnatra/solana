@@ -1,45 +1,117 @@
-/* Background Video Container */
 .video-background-container {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 0;
   pointer-events: none;
-  background-color: #000;
-  /* Ensure base is black */
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
 
-/* Video: Left aligned, Zoomed but clears bottom bar */
-/* Image: Full screen cover */
-/* Image: Full screen cover */
-/* Image: Tiled Pattern Background */
 .app-bg-video {
-  width: 100vw;
-  height: 100vh;
-  position: absolute;
-  top: 0;
-  left: 0;
-  object-fit: cover;
-  opacity: 0.9;
-  /* Adjusted for video readability */
-  z-index: 0;
-}
-
-/* Gradient Overlay: Gentle vignette on all sides */
-.video-gradient-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
+  display: block;
   width: 100%;
   height: 100%;
+  object-fit: cover;
+}
+
+.service-page > .video-background-container {
+  height: 460px;
+  opacity: 0.24;
+  mask-image: linear-gradient(black, transparent);
+}
+
+/* The existing sky film forms the sleeve. Its poster uses the same crop. */
+.search-container {
+  position: relative;
+}
+
+.search-container > .video-background-container {
+  --sleeve: min(22vw, 264px);
+  inset: 280px calc(50% - min(43vw, 560px)) auto auto;
+  transform: translateY(-50%);
+  width: calc(1.52 * var(--sleeve));
+  height: var(--sleeve);
+  overflow: visible;
+  isolation: isolate;
+}
+
+.search-container .app-bg-video,
+.search-container .video-gradient-overlay {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--sleeve);
+  transform: rotate(-6deg);
+}
+
+.search-container .app-bg-video {
+  box-shadow:
+    0 14px 22px -12px #001d2166,
+    1px 1px 2px #001d2133;
+}
+
+/* Pressed vinyl, with a paper label and light reflected across the grooves. */
+.search-container > .video-background-container::before {
+  content: '';
+  position: absolute;
+  inset: 2% 0 2% auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
   background:
-        /* Fade Left */
-    linear-gradient(to right, rgba(0, 0, 0, 0.3) 0%, transparent 15%),
-    /* Fade Right */ linear-gradient(to left, rgba(0, 0, 0, 0.3) 0%, transparent 15%),
-    /* Fade Top */ linear-gradient(to bottom, rgba(0, 0, 0, 0.3) 0%, transparent 15%),
-    /* Fade Bottom */ linear-gradient(to top, rgba(0, 0, 0, 0.3) 0%, transparent 15%);
-  z-index: 1;
-  pointer-events: none;
+    radial-gradient(
+      circle,
+      var(--paper) 1.4%,
+      #122427 1.6% 2%,
+      #e1aa55 2.2% 21%,
+      #08181b 21.3% 24%,
+      transparent 24.3%
+    ),
+    repeating-radial-gradient(circle, #ffffff16 0 0.6px, transparent 0.9px 2.6px),
+    conic-gradient(
+      from 12deg,
+      #071416,
+      #374647 10%,
+      #051315 17%,
+      #102326 32%,
+      #596365 39%,
+      #071416 48%,
+      #102326,
+      #071416
+    );
+  box-shadow:
+    0 10px 20px -12px #001d2180,
+    inset 0 0 0 4px #091719;
+}
+
+.search-container .video-gradient-overlay {
+  color: #002b31;
+  container-type: inline-size;
+  background: linear-gradient(135deg, #cceeff38, #ffdcab55);
+}
+
+.search-container .video-gradient-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 18% 10% 8%;
+  background: repeating-radial-gradient(
+    ellipse at center,
+    currentColor 0 1.5px,
+    transparent 1.8px 5px
+  );
+  clip-path: ellipse(48% 48%);
+  transform: skewY(-17deg) scaleY(0.78);
+}
+
+.search-container .video-gradient-overlay::after {
+  content: 'MTL     /     01';
+  white-space: pre;
+  position: absolute;
+  top: 7%;
+  left: 8%;
+  font: 600 4cqw/1 monospace;
+  letter-spacing: 0.06em;
+}
+
+@media (max-width: 760px) {
+  .search-container > .video-background-container {
+    --sleeve: min(21vw, 136px);
+    inset: 205px 5% auto auto;
+  }
 }

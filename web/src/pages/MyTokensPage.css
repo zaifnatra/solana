@@ -5,10 +5,10 @@
   left: 0;
   width: 100vw;
   height: 100vh;
-  background-color: #000;
+  background-color: #f9f9f7;
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.4) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.4) 1px, transparent 1px);
+    linear-gradient(rgba(0, 43, 49, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 43, 49, 0.035) 1px, transparent 1px);
   background-size: 50px 50px;
   /* Slightly larger squares for better visibility */
   /* Size of the squares */
@@ -24,7 +24,7 @@
   left: 0;
   width: 100%;
   height: 100%;
-  background: radial-gradient(circle, transparent 40%, #000 100%);
+  background: radial-gradient(circle, transparent 40%, #f9f9f7 100%);
 }
 
 /* Token Grid Layout */
@@ -33,9 +33,9 @@
   grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
   /* Responsive side-by-side */
   gap: 20px;
-  padding: 20px;
+  padding: 20px 0;
   padding-bottom: 100px;
-  max-width: 1200px;
+  width: min(1200px, 92%);
   margin: 0 auto;
 }
 .tokens-grid {
@@ -60,11 +60,11 @@
   display: block;
   font-size: 1.5rem;
   margin-top: 4px;
-  color: #4cd964;
+  color: #22654b;
 }
 .wallet-summary span {
   font-size: 0.85rem;
-  color: #aaa;
+  color: #536361;
 }
 .wallet-table-scroll {
   overflow-x: auto;
@@ -83,20 +83,21 @@
 .wallet-history th,
 .wallet-history td {
   padding: 12px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid #002b3133;
   font-size: 0.8rem;
 }
 .wallet-history th {
-  color: #aaa;
+  color: #536361;
   font-weight: 500;
 }
 .wallet-history td small {
   display: block;
-  color: #888;
+  color: #536361;
   font-size: 0.7rem;
 }
 .wallet-section-padding {
-  padding: 0 20px;
+  width: min(1200px, 92%);
+  margin: auto;
 }
 .wallet-total {
   flex-basis: 100%;
@@ -119,7 +120,7 @@
 }
 .wallet-performance dt,
 .wallet-position-details dt {
-  color: #aaa;
+  color: #536361;
   font-size: 0.8rem;
 }
 .wallet-performance dd {
@@ -129,7 +130,7 @@
   font-variant-numeric: tabular-nums;
 }
 .wallet-gain {
-  color: #4cd964;
+  color: #22654b;
 }
 .wallet-position {
   min-width: 0;
@@ -168,12 +169,12 @@
 }
 
 .wallet-performance-method summary {
-  color: #aaa;
+  color: #536361;
   font-size: 0.8rem;
   cursor: pointer;
 }
 .wallet-performance-method summary:focus-visible {
-  outline: 2px solid #646cff;
+  outline: 2px solid #5955ff;
   outline-offset: 4px;
 }
 @media (max-width: 480px) {
@@ -183,4 +184,17 @@
   .wallet-summary > div:not(.wallet-total) strong {
     font-size: 1.15rem;
   }
+}
+
+.wallet-summary strong,
+.wallet-performance dd {
+  overflow-wrap: anywhere;
+}
+.wallet-total {
+  min-width: 0;
+}
+.wallet-position-details {
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+  margin-top: 0;
 }

@@ -1,15 +1,23 @@
 import { Link, useLocation } from 'react-router-dom';
 import './Navbar.css';
 
-export default function Navbar() {
+export default function Navbar({ desktop = false }) {
   const location = useLocation();
 
   return (
-    <nav className="bottom-navbar">
+    <nav
+      className={desktop ? 'desktop-navbar' : 'bottom-navbar'}
+      aria-label={desktop ? 'Main navigation' : 'Mobile navigation'}
+    >
       {/* 1. Discover (Compass) */}
       <Link
         to="/"
         className={`nav-item ${location.pathname === '/' || location.pathname.startsWith('/artists/') ? 'active' : ''}`}
+        aria-current={
+          location.pathname === '/' || location.pathname.startsWith('/artists/')
+            ? 'page'
+            : undefined
+        }
       >
         <svg
           width="24"
@@ -17,6 +25,7 @@ export default function Navbar() {
           viewBox="0 0 24 24"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
         >
           <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
           <path
@@ -33,6 +42,7 @@ export default function Navbar() {
       {/* 2. Profile / Me (Person) */}
       <Link
         to="/profile"
+        aria-current={location.pathname === '/profile' ? 'page' : undefined}
         className={`nav-item ${location.pathname === '/profile' ? 'active' : ''}`}
       >
         <svg
@@ -41,6 +51,7 @@ export default function Navbar() {
           viewBox="0 0 24 24"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
         >
           <path
             d="M20 21V19C20 17.9391 19.5786 16.9217 18.8284 16.1716C18.0783 15.4214 17.0609 15 16 15H8C6.93913 15 5.92172 15.4214 5.17157 16.1716C4.42143 16.9217 4 17.9391 4 19V21"
@@ -65,6 +76,7 @@ export default function Navbar() {
       {/* 3. Friends (Two Users) */}
       <Link
         to="/friends"
+        aria-current={location.pathname === '/friends' ? 'page' : undefined}
         className={`nav-item ${location.pathname === '/friends' ? 'active' : ''}`}
       >
         <svg
@@ -73,6 +85,7 @@ export default function Navbar() {
           viewBox="0 0 24 24"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
         >
           <path
             d="M17 21V19C17 17.9391 16.5786 16.9217 15.8284 16.1716C15.0783 15.4214 14.0609 15 13 15H5C3.93913 15 2.92172 15.4214 2.17157 16.1716C1.42143 16.9217 1 17.9391 1 19V21"
@@ -109,6 +122,7 @@ export default function Navbar() {
       {/* 4. My Tokens (Coins/Wallet) */}
       <Link
         to="/my-tokens"
+        aria-current={location.pathname === '/my-tokens' ? 'page' : undefined}
         className={`nav-item ${location.pathname === '/my-tokens' ? 'active' : ''}`}
       >
         <svg
@@ -117,6 +131,7 @@ export default function Navbar() {
           viewBox="0 0 24 24"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
         >
           <path
             d="M20 12V8H6C4.89543 8 4 8.89543 4 10V18C4 19.1046 4.89543 20 6 20H20C21.1046 20 22 19.1046 22 18V13"
