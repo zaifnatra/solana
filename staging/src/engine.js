@@ -1,5 +1,6 @@
 // Staging client for the on-chain engine. Runs in the browser (UI) and in Node (scenario CLI).
 // It reads everything from the IDL that `anchor build` writes to engine/target/idl/.
+import { Buffer } from 'buffer';
 import * as anchor from '@coral-xyz/anchor';
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY } from '@solana/web3.js';
 
