@@ -170,3 +170,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). CI checks Rust, the web build, container
 ## License
 
 [MIT](LICENSE). The background video and the artist photos are not covered. See Credits.
+
+Production operators use the private [mtl-ops repository](https://github.com/zaifnatra/mtl-ops). See [production ownership](docs/OPERATIONS.md) before changing deployment or monitoring configuration.
