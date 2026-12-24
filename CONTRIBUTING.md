@@ -31,25 +31,11 @@ CI runs these on every pull request. Run the ones for your change before you pus
 
 The engine checks need Rust, the Solana CLI (2.3.x), and Anchor 0.32.1. See [Run it](README.md#run-it). If you do not have them, CI runs the checks for you.
 
-After artist-page API/UI changes, run `npm run test:artist:browser` in `web/`
-against a disposable service (`MTL_TEST_URL`, as for `test:e2e`). It covers editing,
-validation, featured-release selection/clearing, reload persistence, anonymous
-viewing and responsive layouts. It creates paper accounts and releases.
-
-`npm run test:client` checks paper-client response validation and browser storage.
-
-`npm run test:recovery:browser` checks denied storage and malformed-receipt recovery
-with mocked API responses. Set `MTL_TEST_URL` to a local running frontend, as for
-`test:e2e`. The existing `test:e2e` suite requires a disposable backend database.
-
 ## Where things go
 
 - Engine logic: `engine/programs/sol_proj/src/`. Put pure math in `curve.rs` and add a unit test.
-- The frontend calls the paper API only through `web/src/engine/index.js`; the Solana engine is separate.
-- Use `make dev` for Docker hot reload, or the native two-terminal flow in the README.
-- Browser smoke tests create practice accounts, markets, releases, and trades. Never point them at a shared production database.
-- Optimized media is checked in. To regenerate it, install Pillow and run `python3 scripts/optimize-media.py`; video poster regeneration also needs ffmpeg or `--poster-frame`. Preserve originals and their attribution.
-- UI styles follow `.agents/skills/mtl-design/SKILL.md`.
+- Local-validator client and scenarios: `staging/`.
+- Devnet tooling: `deploy/`.
 
 ## The shared curve source
 
@@ -63,13 +49,11 @@ Curve changes need no validator: `cd engine && cargo test`.
 ## Documentation and code conventions
 
 - Keep entry-point instructions in README and link to focused guides in `docs/`.
-  Update the relevant guide alongside behavior/configuration changes. Keep dated
-  QA reports as historical evidence rather than rewriting their observations.
-- Rust follows rustfmt and Clippy; JavaScript in `staging/` follows the checked-in
-  Prettier configuration. Explain non-obvious constraints,
+  Update the relevant guide alongside behavior/configuration changes. Put dated QA
+  evidence in the pull request, not in `docs/`.
+- Rust follows rustfmt and Clippy. Explain non-obvious constraints,
   recovery behavior and transaction assumptions; avoid comments restating syntax.
-- Keep shell files LF-terminated. Do not commit generated databases, keys, backups,
-  browser credentials, local environment files or build outputs.
+- Keep shell files LF-terminated. Do not commit generated keys, local environment files or build outputs.
 - Keep the curve source stable; the private service compiles this exact file.
   Renaming established directories requires a concrete maintenance benefit and
   updating imports, tests and docs together.

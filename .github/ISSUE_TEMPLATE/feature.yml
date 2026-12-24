@@ -12,8 +12,6 @@ body:
       options:
         - engine
         - staging
-        - service
-        - web
         - deploy
         - docs
     validations:

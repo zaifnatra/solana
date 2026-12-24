@@ -11,6 +11,7 @@ maintained privately and is **not** in this repository. See
 ## Start here
 
 - [Development and troubleshooting](docs/DEVELOPMENT.md): prerequisites and commands.
+- [Devnet](docs/DEVNET.md): deploying a test copy of the program.
 - [Blockchain coverage](docs/BLOCKCHAIN_COVERAGE.md): what the program implements.
 - [Production ownership](docs/OPERATIONS.md), [contributing](CONTRIBUTING.md).
 
