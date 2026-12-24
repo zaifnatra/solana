@@ -65,25 +65,29 @@ def read_key(path):
 
 def load_config(path):
     config = json.loads(path.read_text())
-    required = {"version", "cluster", "rpc_url", "genesis_hash", "payer_keypair", "program_keypair", "fee_wallet_keypair", "platform_wallet", "artists"}
+    required = {"version", "cluster", "rpc_url", "genesis_hash", "payer_keypair", "program_keypair", "fee_wallet_keypair", "platform_wallet", "startup_share_bps", "artists"}
     if not isinstance(config, dict) or set(config) != required:
         raise ValueError("Unexpected or missing devnet configuration fields")
     if type(config["version"]) is not int or config["version"] != 1 or config["cluster"] != "devnet" or config["rpc_url"] != RPC or config["genesis_hash"] != GENESIS:
         raise ValueError("This workflow accepts only the explicit public devnet RPC and devnet genesis")
     if not isinstance(config["platform_wallet"], str) or not BASE58.fullmatch(config["platform_wallet"]):
         raise ValueError("Set platform_wallet to the public key of your chosen devnet fee wallet")
+    if type(config["startup_share_bps"]) is not int or not 0 <= config["startup_share_bps"] <= 10_000:
+        raise ValueError("startup_share_bps must be a whole number from 0 to 10000")
     artists = config["artists"]
     if not isinstance(artists, list) or not 1 <= len(artists) <= 16:
         raise ValueError("Configure between 1 and 16 devnet artists")
     seen_symbols = set()
     for artist in artists:
-        if not isinstance(artist, dict) or set(artist) != {"symbol", "name", "keypair"}:
+        if not isinstance(artist, dict) or set(artist) != {"symbol", "name", "keypair", "max_supply"}:
             raise ValueError("Invalid artist configuration fields")
         if not isinstance(artist["symbol"], str) or not re.fullmatch(r"[A-Z][A-Z0-9]{1,11}", artist["symbol"]) or artist["symbol"] in seen_symbols:
             raise ValueError("Artist symbols must start with a letter and contain 2–12 uppercase letters/digits")
         seen_symbols.add(artist["symbol"])
         if not isinstance(artist["name"], str) or not 1 <= len(artist["name"].strip()) <= 80:
             raise ValueError("Artist name must be 1–80 characters")
+        if type(artist["max_supply"]) is not int or not 1 <= artist["max_supply"] <= 100_000:
+            raise ValueError("Artist max_supply must be a whole number from 1 to 100000")
         keypath(artist["keypair"])
     for key in ["payer_keypair", "program_keypair", "fee_wallet_keypair"]:
         keypath(config[key])
@@ -142,9 +146,6 @@ def prepare(config):
     source, count = re.subn(r'declare_id!\("[^"]+"\);', f'declare_id!("{identities["program"]}");', source)
     if count != 1:
         raise ValueError("Expected exactly one program identity declaration")
-    source, count = re.subn(r'pub const PLATFORM_WALLET: Pubkey = pubkey!\("[^"]+"\);', f'pub const PLATFORM_WALLET: Pubkey = pubkey!("{identities["fee"]}");', source)
-    if count != 1:
-        raise ValueError("Expected exactly one fee-wallet declaration")
     source_path.write_text(source)
     (WORK / "Anchor.toml").write_text('[features]\nresolution = true\nskip-lint = false\n\n[programs.devnet]\nsol_proj = "' + identities["program"] + '"\n\n[provider]\ncluster = "devnet"\nwallet = ' + json.dumps(str(keypath(config["payer_keypair"]))) + '\n')
     target = WORK / "target/deploy"
@@ -175,10 +176,12 @@ def artifacts(config):
     for name, args in expected.items():
         instruction = instructions.get(name, {})
         if [(a["name"], a["type"]) for a in instruction.get("args", [])] != args:
-            raise ValueError("Build does not expose the bounded-trade ABI version 2")
-        fee = next((a for a in instruction.get("accounts", []) if a["name"] == "platform_wallet"), {})
-        if fee.get("address") != identities["fee"]:
-            raise ValueError("IDL fee destination does not match the configured wallet")
+            raise ValueError("Build does not expose the bounded-trade ABI version 3")
+        names = [a["name"] for a in instruction.get("accounts", [])]
+        if "config" not in names or "platform_wallet" in names:
+            raise ValueError("Build does not expose the bounded-trade ABI version 3")
+    if not {"initialize_config", "set_market"} <= set(instructions):
+        raise ValueError("Build does not expose the bounded-trade ABI version 3")
     return identities, binary, idl_path
 
 
@@ -209,7 +212,7 @@ def main():
         public = STATE / "public"
         public.mkdir(exist_ok=True)
         shutil.copyfile(idl, public / "sol_proj.json")
-        write_json(public / "build.json", {"version": 1, "abi_version": 2, "cluster": "devnet", "genesis_hash": GENESIS, "program_id": identities["program"], "platform_wallet": identities["fee"], "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "idl_sha256": hashlib.sha256(idl.read_bytes()).hexdigest()})
+        write_json(public / "build.json", {"version": 1, "abi_version": 3, "cluster": "devnet", "genesis_hash": GENESIS, "program_id": identities["program"], "platform_wallet": identities["fee"], "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "idl_sha256": hashlib.sha256(idl.read_bytes()).hexdigest()})
         print("Built isolated devnet program and public provenance. No deployment occurred.")
     elif args.action == "deploy":
         _, binary, _ = artifacts(config)
@@ -220,7 +223,7 @@ def main():
         artifacts(config)
         assert_network(config)
         command(["node", str(ROOT / "deploy/devnet-register.mjs"), str(args.config.resolve())])
-        print("Verified devnet artist accounts and wrote public/devnet-markets.json beneath deploy/devnet-state.")
+        print("Verified the devnet configuration and markets, and wrote public/devnet-markets.json beneath deploy/devnet-state.")
 
 
 if __name__ == "__main__":

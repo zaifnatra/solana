@@ -38,6 +38,6 @@ The common compute unit costs are `msg!` logs, `find_program_address`, `init_if_
 
 ## Rules
 
-- If you change `PLATFORM_WALLET` in `lib.rs`, also change the fallback in `staging/src/engine.js`.
-- Off localnet, the platform wallet must hold at least the rent minimum before it can receive fees. The staging scripts do this only where airdrops work.
+- `localAdmin` in `staging/src/engine.js` is a public key pair for the local validator only. `run.sh` makes it the upgrade authority. Never use it on another network.
+- A fee withdrawal fails if it leaves the receiving wallet below the rent minimum. Trades are not affected.
 - Burner keys for the dashboard are in browser `localStorage`. They are for localnet only.

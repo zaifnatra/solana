@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as anchor from '@coral-xyz/anchor';
 import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
-import { prepare } from './src/engine.js';
+import { launch, prepare } from './src/engine.js';
 
 const { BN, EventParser, utils } = anchor.BN ? anchor : anchor.default;
 const tokenProgram = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
@@ -16,14 +16,30 @@ export async function runSecurityScenario(s) {
     const alice = Keypair.generate();
     const bob = Keypair.generate();
     const charlie = Keypair.generate();
+    const checks = {};
+    // Before anything else: a stranger must not be able to claim a fresh deployment.
+    await s.fund(s.operator.publicKey, 10);
+    await s.fund(bob.publicKey, 10);
+    if (!(await s.connection.getAccountInfo(s.config))) {
+        const stolen = await s.initializeConfig(bob);
+        assert.equal(stolen.ok, false);
+        assert.equal(stolen.error, 'Unauthorized');
+        assert.equal(await s.connection.getAccountInfo(s.config), null);
+        checks.strangerCannotInitialize = true;
+    }
     await prepare(s);
     for (const kp of [artist, otherArtist, alice, bob, charlie]) await s.fund(kp.publicKey, 1000);
-    for (const kp of [artist, otherArtist]) assert.equal((await s.register(kp)).ok, true);
+    assert.equal((await s.register(artist)).ok, true);
+    const unopened = await s.buy(alice, artist.publicKey, 1);
+    assert.equal(unopened.error, 'MarketNotOpen');
+    checks.unapprovedMarketCannotBeBought = true;
+    assert.equal((await s.setMarket(artist.publicKey)).ok, true);
+    assert.equal((await launch(s, otherArtist)).ok, true);
     const market = s.pdas(artist.publicKey);
     const otherMarket = s.pdas(otherArtist.publicKey);
     const ata = (owner, mint = market.mint) => utils.token.associatedAddress({ mint, owner });
     const accounts = [
-        market.profile, market.mint, otherMarket.profile, otherMarket.mint, s.platform,
+        market.profile, market.mint, otherMarket.profile, otherMarket.mint, s.config, s.feeWallet,
         alice.publicKey, bob.publicKey, charlie.publicKey,
         ata(alice.publicKey), ata(bob.publicKey), ata(charlie.publicKey),
         ata(alice.publicKey, otherMarket.mint),
@@ -32,7 +48,6 @@ export async function runSecurityScenario(s) {
         const rows = await s.connection.getMultipleAccountsInfo(accounts, 'confirmed');
         return rows.map((row) => row && ({ lamports: row.lamports, owner: row.owner.toBase58(), data: row.data.toString('base64') }));
     }
-    const checks = {};
     const instructionNames = s.program.idl.instructions.map((ix) => ix.name.replaceAll('_', '').toLowerCase());
     assert.ok(instructionNames.includes('buytokenbounded') && instructionNames.includes('selltokenbounded'));
     assert.ok(!instructionNames.includes('buytoken') && !instructionNames.includes('selltoken'));
@@ -73,9 +88,20 @@ export async function runSecurityScenario(s) {
     }
     // These deliberately wrong account overrides must fail in the program even
     // when a client or caller bypasses all frontend validation.
-    await reject('wrongFeeRecipient', () => s.buy(alice, artist.publicKey, 1, {
-        accounts: { platformWallet: bob.publicKey },
-    }), 'ConstraintAddress');
+    await reject('wrongConfiguration', () => s.buy(alice, artist.publicKey, 1, {
+        accounts: { config: market.profile },
+    }), 'AccountDiscriminatorMismatch');
+    await reject('wrongPlatformFeeRecipient', () => s.collectPlatformFees(artist.publicKey, bob.publicKey), 'InvalidAddress');
+    await reject('wrongStartupFeeRecipient', () => s.claimStartupFees(artist.publicKey, bob.publicKey, artist), 'InvalidAddress');
+    await reject('strangerCannotClaim', () => s.claimStartupFees(artist.publicKey, artist.publicKey, bob), 'Unauthorized');
+    await reject('strangerCannotRedirectPayouts', () => s.setPayoutWallet(artist.publicKey, bob.publicKey, bob), 'Unauthorized');
+    await reject('strangerCannotTakeController', () => s.setController(artist.publicKey, bob.publicKey, bob), 'Unauthorized');
+    await reject('startupCannotChangeItsMarket', () => s.setMarket(artist.publicKey, { signer: artist }), 'Unauthorized');
+    await reject('strangerCannotChangeConfig', () => s.updateConfig({ signer: bob, wallet: bob.publicKey }), 'Unauthorized');
+    await reject('shareAboveWholeFee', () => s.updateConfig({ share: 10_001 }), 'InvalidStartupShare');
+    await reject('strangerCannotPause', () => s.setBuysPaused(true, bob), 'Unauthorized');
+    await reject('strangerCannotProposeAdmin', () => s.proposeAdmin(bob.publicKey, bob), 'Unauthorized');
+    await reject('strangerCannotAcceptAdmin', () => s.acceptAdmin(bob), 'Unauthorized');
     await reject('wrongMarketMint', () => s.buy(alice, artist.publicKey, 1, {
         accounts: { tokenMint: otherMarket.mint, userTokenAccount: ata(alice.publicKey, otherMarket.mint) },
     }), 'ConstraintAddress');
@@ -106,7 +132,7 @@ export async function runSecurityScenario(s) {
         const instruction = await method(new BN(1), new BN(quote.totalLamports), new BN(quote.expiresAt))
             .accountsPartial({ [side === 'buy' ? 'buyer' : 'seller']: alice.publicKey,
                 artistProfile: market.profile, tokenMint: market.mint,
-                userTokenAccount: ata(alice.publicKey), platformWallet: s.platform }).instruction();
+                userTokenAccount: ata(alice.publicKey), config: s.config }).instruction();
         const legacyData = Buffer.alloc(16);
         createHash('sha256').update(`global:${side}_token`).digest().copy(legacyData, 0, 0, 8);
         legacyData.writeBigUInt64LE(1n, 8);
@@ -125,7 +151,7 @@ export async function runSecurityScenario(s) {
     const quote = await s.quote('buy', artist.publicKey, 1);
     const instruction = await s.program.methods.buyTokenBounded(new BN(1), new BN(quote.totalLamports), new BN(quote.expiresAt))
         .accountsPartial({ buyer: charlie.publicKey, artistProfile: market.profile, tokenMint: market.mint,
-            userTokenAccount: ata(charlie.publicKey), platformWallet: s.platform }).instruction();
+            userTokenAccount: ata(charlie.publicKey), config: s.config }).instruction();
     const block = await s.connection.getLatestBlockhash('confirmed');
     const tx = new Transaction({ feePayer: s.operator.publicKey, ...block }).add(instruction,
         SystemProgram.transfer({ fromPubkey: charlie.publicKey, toPubkey: bob.publicKey,
@@ -169,22 +195,67 @@ export async function runSecurityScenario(s) {
     assert.equal(trade.data.totalLamports.toString(), '52500000');
     checks.structuredTradeEvent = true;
 
-    // The buyer pays cost plus fee into the profile in one transfer, and the
-    // program then moves the fee to the platform. Check the split on this one buy,
-    // so a settlement regression fails here and not only in the end-of-run totals.
-    const { grossLamports, feeLamports, totalLamports } = trade.data;
+    // The market keeps the whole payment: the cost as reserve, the fee as two unpaid
+    // shares. Check the split on this one buy, so a settlement regression fails here
+    // and not only in the end-of-run totals.
+    const { grossLamports, feeLamports, startupFeeLamports, totalLamports } = trade.data;
     assert.equal(
         grossLamports.add(feeLamports).toString(), totalLamports.toString(),
         'event gross plus fee must equal its total',
     );
-    assert.equal(
-        String(buy.reserveDelta), grossLamports.toString(),
-        'artist profile must keep exactly the cost of the first buy',
-    );
-    assert.equal(
-        String(buy.feeDelta), feeLamports.toString(),
-        'platform wallet must receive exactly the fee of the first buy',
-    );
+    assert.equal(String(buy.profileDelta), totalLamports.toString(), 'the market must receive the whole payment');
+    assert.equal(startupFeeLamports.toString(), String(feeLamports.toNumber() / 2), 'the startup must earn half of the fee');
     checks.buyFeeSettlementSplit = true;
+
+    // An emergency stop must block buying and nothing else.
+    const exact = async () => { const now = await s.state(artist.publicKey); assert.equal(now.reserveExcess, now.reserveOwed); };
+    assert.equal((await s.setBuysPaused(true, s.guardian)).ok, true);
+    await reject('pausedBuy', () => s.buy(alice, artist.publicKey, 1), 'BuysPaused');
+    await reject('guardianCannotResume', () => s.setBuysPaused(false, s.guardian), 'Unauthorized');
+    assert.equal((await s.sell(alice, artist.publicKey, 1)).ok, true, 'selling must work while buying is paused');
+    assert.equal((await s.setBuysPaused(false)).ok, true);
+    checks.sellWhilePaused = true;
+
+    // A lower cap or a closed market must not trap holders either.
+    assert.equal((await s.setMarket(artist.publicKey, { maxSupply: 5 })).ok, true);
+    await reject('buyAboveMarketCap', () => s.buy(alice, artist.publicKey, 1), 'SupplyLimitExceeded');
+    assert.equal((await s.sell(alice, artist.publicKey, 1)).ok, true, 'selling must work above the cap');
+    assert.equal((await s.setMarket(artist.publicKey, { enabled: false })).ok, true);
+    await reject('buyInClosedMarket', () => s.buy(alice, artist.publicKey, 1), 'MarketNotOpen');
+    assert.equal((await s.sell(alice, artist.publicKey, 1)).ok, true, 'selling must work in a closed market');
+    assert.equal((await s.setMarket(artist.publicKey)).ok, true);
+    checks.sellWhenCappedOrClosed = true;
+
+    // An unusable payout wallet may block its own payout, never a sale.
+    const empty = Keypair.generate().publicKey;
+    assert.equal((await s.setPayoutWallet(artist.publicKey, empty, artist)).ok, true);
+    assert.equal((await s.updateConfig({ wallet: Keypair.generate().publicKey })).ok, true);
+    assert.equal((await s.sell(alice, artist.publicKey, 1)).ok, true, 'selling must not depend on fee wallets');
+    assert.equal((await s.updateConfig()).ok, true);
+    checks.sellWithUnusableFeeWallets = true;
+    await exact();
+
+    // The admin can recover a startup whose key was stolen. The thief is locked out.
+    assert.equal((await s.setController(artist.publicKey, bob.publicKey, artist)).ok, true);
+    assert.equal((await s.setController(artist.publicKey, charlie.publicKey, s.admin)).ok, true);
+    await reject('replacedControllerCannotClaim', () => s.claimStartupFees(artist.publicKey, charlie.publicKey, bob), 'Unauthorized');
+    const owed = await s.state(artist.publicKey);
+    const paid = await s.connection.getBalance(charlie.publicKey);
+    assert.equal((await s.claimStartupFees(artist.publicKey, charlie.publicKey, charlie)).ok, true);
+    assert.equal(await s.connection.getBalance(charlie.publicKey) - paid, owed.startupFees);
+    await reject('nothingLeftToClaim', () => s.claimStartupFees(artist.publicKey, charlie.publicKey, charlie), 'NothingToClaim');
+    assert.equal((await s.collectPlatformFees(artist.publicKey)).ok, true);
+    assert.equal(await s.connection.getBalance(s.feeWallet), owed.platformFees);
+    await exact();
+    checks.recoveredControllerIsPaid = true;
+
+    // Handing over the admin takes both keys and removes the old one.
+    assert.equal((await s.proposeAdmin(alice.publicKey)).ok, true);
+    assert.equal((await s.setBuysPaused(false)).ok, true, 'a proposal alone changes nothing');
+    assert.equal((await s.acceptAdmin(alice)).ok, true);
+    await reject('oldAdminLosesPower', () => s.setBuysPaused(true, s.admin), 'Unauthorized');
+    assert.equal((await s.proposeAdmin(s.admin.publicKey, alice)).ok, true);
+    assert.equal((await s.acceptAdmin(s.admin)).ok, true);
+    checks.adminHandover = true;
     return { pass: Object.values(checks).every(Boolean), checks };
 }

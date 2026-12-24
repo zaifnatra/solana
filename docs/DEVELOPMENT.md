@@ -23,8 +23,8 @@ it rather than substituting a different toolchain.
 
 ## On-chain development
 
-For the full program you need that pinned Rust version, Anchor 0.32.1, Solana
-CLI 2.3.x, Node 24 and a POSIX shell:
+For the full program you need that pinned Rust version, Anchor 0.32.3, Solana
+CLI 4.4.x, Node 24 and a POSIX shell:
 
 ```sh
 cd staging
@@ -32,6 +32,10 @@ npm ci
 npm run e2e -- --trades 100
 # Or: npm run up  (dashboard on port 5174; Ctrl-C stops the validator)
 ```
+
+Older toolchains build a program format (SBPF v0) that Solana's networks no longer accept
+for new deployments. A build from them can pass on an old local validator and then fail to
+deploy. Solana CLI 4.4 builds v3 by default.
 
 The runner builds the Anchor program and loads it at its declared address into a
 fresh local validator. It does not require `anchor keys sync`. It refuses an

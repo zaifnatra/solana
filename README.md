@@ -17,7 +17,7 @@ The curve is plain Rust and needs no Solana tools:
 cd engine && cargo test
 ```
 
-The full scenario needs Node 24, Solana CLI 2.3.x, Anchor 0.32.1 and a POSIX shell
+The full scenario needs Node 24, Solana CLI 4.4.x, Anchor 0.32.3 and a POSIX shell
 (WSL on Windows). From `staging/`:
 
 ```sh
@@ -42,14 +42,20 @@ flowchart LR
     P -- "mint n tokens" --> S
     S -- "sell_token_bounded(n, min, expiry): burn n tokens" --> P
     P -- "refund − 5% fee" --> S
-    P -- "5% fee" --> F[Platform wallet]
+    P -. "earned fees, withdrawn separately" .-> F[Platform and startup]
+    C[Platform config<br/>admin, guardian, fee split] -. "approves, pauses buys" .-> P
 ```
 
 - The marginal price at supply `s` is `0.001 SOL × s`.
 - Buying `n` tokens costs the area under that line,
   `0.001 × ((s + n)² − s²) / 2` SOL, which goes into the reserve.
 - Selling refunds the same area, so the reserve always covers every token in circulation.
-- Each trade pays a 5% fee to a fixed platform wallet.
+- Each trade pays a 5% fee, split between the platform and the startup (artist) by a
+  configured share. The market account holds fees on top of the reserve until each side
+  withdraws its part, so no outside wallet can block a trade.
+- Anyone can register, but buying opens only when the platform admin approves the market
+  and sets its supply cap. The admin or a guardian can pause buying. Selling cannot be
+  paused.
 - Each order carries a signed price limit and expiry, enforced on-chain.
 
 The math is in [`curve.rs`](engine/programs/sol_proj/src/curve.rs). The private app

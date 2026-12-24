@@ -22,8 +22,8 @@ jobs:
   engine:
     runs-on: ubuntu-latest
     env:
-      SOLANA_VERSION: v2.3.13
-      ANCHOR_VERSION: 0.32.1
+      SOLANA_VERSION: v4.4.2
+      ANCHOR_VERSION: 0.32.3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,6 +34,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine
+          # Compiled dependencies from another toolchain version cannot be reused.
+          key: solana-${{ env.SOLANA_VERSION }}-anchor-${{ env.ANCHOR_VERSION }}
 
       # rustup on the runner reads engine/rust-toolchain.toml and installs the pinned version.
       - name: Curve unit tests

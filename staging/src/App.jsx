@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Keypair, LAMPORTS_PER_SOL } from '@solana/web3.js';
 import idl from '../../engine/target/idl/sol_proj.json';
-import { createStaging, prepare, runScenario } from './engine';
+import { createStaging, launch, prepare, runScenario } from './engine';
 
 const RPC_URL = import.meta.env.VITE_RPC_URL ?? 'http://127.0.0.1:8899';
 const BUYERS = 3;
@@ -27,7 +27,7 @@ export default function App() {
         [session],
     );
     const [deployed, setDeployed] = useState(null);
-    const [view, setView] = useState(null); // { supply, reserveExcess, platformLamports, holdings[] }
+    const [view, setView] = useState(null); // { supply, reserveExcess, platformFees, startupFees, holdings[] }
     const [log, setLog] = useState([]);
     const [busy, setBusy] = useState('');
     const [buyer, setBuyer] = useState(0);
@@ -59,7 +59,7 @@ export default function App() {
         const s = createStaging({ idl, rpcUrl: RPC_URL, operator: next.operator });
         await prepare(s);
         for (const kp of [next.artist, ...next.buyers]) await s.fund(kp.publicKey, 1000);
-        const row = await s.register(next.artist);
+        const row = await launch(s, next.artist);
         saveSession(next);
         setLog([row]);
         setSession(next);
@@ -100,7 +100,7 @@ export default function App() {
                     {session ? (
                         <dl>
                             <dt>Artist</dt><dd>{short(session.artist.publicKey)}</dd>
-                            <dt>Platform</dt><dd>{short(staging.platform)}</dd>
+                            <dt>Admin (local only)</dt><dd>{short(staging.admin.publicKey)}</dd>
                             {session.buyers.map((b, i) => (<Fragment key={i}><dt>Buyer {i + 1}</dt><dd>{short(b.publicKey)}</dd></Fragment>))}
                         </dl>
                     ) : <p className="muted">No session yet.</p>}
@@ -112,8 +112,9 @@ export default function App() {
                     {view ? (
                         <dl>
                             <dt>Supply</dt><dd>{view.supply}</dd>
-                            <dt>Reserve (above rent)</dt><dd>{sol(view.reserveExcess)} SOL</dd>
-                            <dt>Platform balance</dt><dd>{sol(view.platformLamports)} SOL</dd>
+                            <dt>Reserve (above rent and fees)</dt><dd>{sol(view.reserveExcess)} SOL</dd>
+                            <dt>Unpaid platform fees</dt><dd>{sol(view.platformFees)} SOL</dd>
+                            <dt>Unpaid startup fees</dt><dd>{sol(view.startupFees)} SOL</dd>
                             {view.holdings.map((h, i) => (<Fragment key={i}><dt>Buyer {i + 1} holds</dt><dd>{h}</dd></Fragment>))}
                         </dl>
                     ) : <p className="muted">Create a session to see state.</p>}
@@ -151,14 +152,14 @@ export default function App() {
                 <section className="card">
                     <h2>Scenario runs</h2>
                     <table>
-                        <thead><tr><th>Result</th><th>Seed</th><th>Trades</th><th>Buy CU avg / max</th><th>Sell CU avg / max</th><th>Fees</th><th>Errors</th></tr></thead>
+                        <thead><tr><th>Result</th><th>Seed</th><th>Trades</th><th>Buy CU avg / max</th><th>Sell CU avg / max</th><th>Platform fees</th><th>Startup fees</th><th>Errors</th></tr></thead>
                         <tbody>
                             {runs.map((r, i) => (
                                 <tr key={i}>
                                     <td className={r.pass ? 'ok' : 'bad'}>{r.pass ? 'pass' : 'fail'}</td>
                                     <td>{r.seed}</td><td>{r.trades}</td>
                                     <td>{r.buy.cuAvg} / {r.buy.cuMax}</td><td>{r.sell.cuAvg} / {r.sell.cuMax}</td>
-                                    <td>{sol(r.feesCollected)}</td>
+                                    <td>{sol(r.platformFees)}</td><td>{sol(r.startupFees)}</td>
                                     <td className="muted">{r.errors.join('; ') || Object.entries(r.checks).filter(([, v]) => !v).map(([k]) => k).join(', ')}</td>
                                 </tr>
                             ))}
@@ -170,12 +171,12 @@ export default function App() {
             <section className="card">
                 <h2>Transactions</h2>
                 <table>
-                    <thead><tr><th>Action</th><th>Who</th><th>Amount</th><th>CU</th><th>Reserve Δ</th><th>Fee Δ</th><th>Result</th></tr></thead>
+                    <thead><tr><th>Action</th><th>Who</th><th>Amount</th><th>CU</th><th>Market Δ</th><th>Result</th></tr></thead>
                     <tbody>
                         {log.map((r, i) => (
                             <tr key={i}>
                                 <td>{r.action}</td><td>{r.who ?? '—'}</td><td>{r.amount}</td><td>{r.cu ?? '—'}</td>
-                                <td>{r.ok ? sol(r.reserveDelta) : '—'}</td><td>{r.ok ? sol(r.feeDelta) : '—'}</td>
+                                <td>{r.ok ? sol(r.profileDelta) : '—'}</td>
                                 <td className={r.ok ? 'ok' : 'bad'}>{r.ok ? 'ok' : r.error}</td>
                             </tr>
                         ))}
