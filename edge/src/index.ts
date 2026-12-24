@@ -393,7 +393,7 @@ async function renderProfileResponse(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(snapshot.identity.displayName)} (@${escapeHtml(snapshot.username)}) · MTL Minted</title>
+<title>${escapeHtml(snapshot.identity.displayName)} (@${escapeHtml(snapshot.username)}) · Puul</title>
 <meta property="og:title" content="${escapeHtml(snapshot.identity.displayName)} (@${escapeHtml(snapshot.username)})">
 <meta property="og:description" content="${escapeHtml(snapshot.og.description)}">
 <meta property="og:image" content="${escapeHtml(snapshot.og.image)}">
@@ -402,7 +402,7 @@ async function renderProfileResponse(
 </head>
 <body>
 <header class="mtl-bar">
-  <a href="/">MTL Minted</a>
+  <a href="/">Puul</a>
   <nav class="mtl-bar-actions">
     <a href="/report?u=${encodeURIComponent(snapshot.username)}">Report</a>
     <a class="mtl-bar-cta" href="/edit">Make your own</a>
@@ -455,14 +455,14 @@ async function render404Response(filesOrigin: string): Promise<Response> {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Profile not found · MTL Minted</title>
+<title>Profile not found · Puul</title>
 <style>${css}</style>
 </head>
 <body>
 <main>
   <h1>Profile not found</h1>
   <p>This profile does not exist or is private.</p>
-  <p><a href="/">Back to MTL Minted</a></p>
+  <p><a href="/">Back to Puul</a></p>
 </main>
 </body>
 </html>`;

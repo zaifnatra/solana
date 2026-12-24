@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mtlminted.com/schemas/profile.schema.json",
-  "title": "MTL Minted Profile Document",
+  "title": "Puul Profile Document",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "theme", "background", "blocks"],

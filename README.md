@@ -1,4 +1,4 @@
-# MTL Minted
+# Puul
 
 [![CI](https://github.com/zaifnatra/solana/actions/workflows/ci.yml/badge.svg)](https://github.com/zaifnatra/solana/actions/workflows/ci.yml)
 
@@ -9,7 +9,7 @@ An open-source artist discovery and token experiment. The web app connects to a 
 ## Open source and hosted
 
 The repository includes the web frontend, Rust service and configuration for a
-[hosted demo](https://mtl-minted.duckdns.org/). You can contribute locally, build your
+[hosted demo](https://puul.fund/). You can contribute locally, build your
 own Docker image, or self-host a separate instance with its own data. This README
 describes the source; it does not certify which revision a remote host is running.
 

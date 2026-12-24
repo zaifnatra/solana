@@ -21,7 +21,7 @@ test('pure-TS SHA-256 matches node:crypto across ASCII, French accents, and long
   const samples = [
     '',
     'abc',
-    'MTL Minted — à é è ê ç œ « » 🎵',
+    'Puul — à é è ê ç œ « » 🎵',
     'main{--surface:#17131f;--accent:#ff7a59;}'.repeat(40),
   ];
   for (const sample of samples) {
@@ -70,7 +70,7 @@ for (const snapshot of MOCK_SNAPSHOT_LIST) {
     assert.ok(a.css.includes('@media (max-width:899px)'));
     assert.ok(a.css.includes('@media (max-width:599px)'));
 
-    // MTL Minted chrome bar is outside <main>.
+    // Puul chrome bar is outside <main>.
     const barPos = a.html.indexOf('<header class="mtl-bar">');
     const mainPos = a.html.indexOf('<main id="profile-main"');
     assert.ok(barPos > 0 && mainPos > barPos);

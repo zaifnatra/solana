@@ -1,9 +1,9 @@
 ---
 name: mtl-design
-description: Use for web and staging UI changes. Follow MTL Minted’s editorial artist directory design in web and preserve the separate dark developer dashboard in staging.
+description: Use for web and staging UI changes. Follow Puul’s editorial artist directory design in web and preserve the separate dark developer dashboard in staging.
 ---
 
-# MTL Minted interface
+# Puul interface
 
 Read web/src/index.css, the adjacent component styles, Header, Navbar, ArtistCard and ServiceUI before editing. Use existing components and inline SVG icons. Keep staging/src/index.css and its dense dark developer dashboard independent.
 

@@ -1,4 +1,4 @@
-# Develop and deploy MTL Minted
+# Develop and deploy Puul
 
 MTL is a single-instance paper-trading service: Rust serves the API and built React
 frontend, with SQLite on durable local disk. The original frontend design is kept.

@@ -339,7 +339,7 @@ const PROFILE_BASE_CSS = [
   'a{color:inherit}',
   '.skip-link{position:absolute;left:-9999px;top:0;background:#11131a;color:#fff;padding:10px 14px;z-index:100;text-decoration:none;font-weight:700}',
   '.skip-link:focus{left:12px;top:12px;outline:2px solid #818cf8;border-radius:8px}',
-  // Fixed MTL Minted chrome bar outside <main> so theme variables cannot reach it.
+  // Fixed Puul chrome bar outside <main> so theme variables cannot reach it.
   '.mtl-bar{position:relative;z-index:10;background:#09090d;color:#f4f4f7;border-bottom:1px solid #23242f;font-family:system-ui,-apple-system,sans-serif;font-size:13px;line-height:1.4}',
   '.mtl-bar-inner{max-width:1240px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}',
   '.mtl-bar-brand{font-weight:800;letter-spacing:0.04em;text-transform:uppercase;color:#ffffff;text-decoration:none}',

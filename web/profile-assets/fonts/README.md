@@ -1,6 +1,6 @@
 # Curated profile fonts
 
-20 open-license font families (36 static WOFF2 files) for MTL Minted customizable profiles. In production these files are published to `files.<domain>/fonts/`; in local development the Vite profiles plugin serves them from this directory.
+20 open-license font families (36 static WOFF2 files) for Puul customizable profiles. In production these files are published to `files.<domain>/fonts/`; in local development the Vite profiles plugin serves them from this directory.
 
 ## Upstream source
 

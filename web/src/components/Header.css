@@ -20,23 +20,10 @@
 .brand:hover {
   color: var(--ink);
 }
-.brand-symbol {
-  width: 38px;
-  height: 38px;
-}
-.brand-type {
-  font-size: 32px;
-  font-family: Georgia, 'Times New Roman', serif;
-  line-height: 0.8;
-  letter-spacing: -2px;
-}
-.brand-type > span {
+.brand-wordmark {
   display: block;
-  font-family: Arial, sans-serif;
-  font-size: 9px;
-  letter-spacing: 3px;
-  margin-top: 8px;
-  text-transform: uppercase;
+  width: 104px;
+  height: auto;
 }
 .header-actions {
   display: flex;
@@ -206,12 +193,8 @@ button.dropdown-item:hover {
     height: 82px;
     gap: 12px;
   }
-  .brand-symbol {
-    width: 32px;
-    height: 32px;
-  }
-  .brand-type {
-    font-size: 28px;
+  .brand-wordmark {
+    width: 88px;
   }
   .header-actions {
     gap: 9px;
