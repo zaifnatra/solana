@@ -23,4 +23,4 @@ sessionStorage, and each holds a copy of the credential it was sent with until i
 result is known; devnet recovery records use separate localStorage keys. Treat
 browser failure captures, receipt exports, database files and backups as private.
 Never put keypairs, seed phrases or private RPC tokens in `VITE_*` values: those
-are compiled into public JavaScript. See [configuration](docs/CONFIGURATION.md).
+are compiled into public JavaScript.

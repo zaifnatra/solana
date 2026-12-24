@@ -49,7 +49,7 @@ service/target/debug/mtl-audit verify receipts.jsonl > checkpoint.json
 ```
 
 Account owners can instead collect the authenticated `/api/v1/audit` pages
-without database access; see [API pagination](API.md#audit-export). Exports include
+without database access, through the service's paginated audit export. Exports include
 only receipt fields, account ID, sequence, and hashes; no bearer token, token hash,
 idempotency key, or original order request is included.
 

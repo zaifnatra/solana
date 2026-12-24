@@ -4,20 +4,9 @@ Start with the root [README](../README.md), then choose the task you need.
 
 | Guide | Use it for |
 | --- | --- |
-| [Development](DEVELOPMENT.md) | Fresh setup, native/Docker workflows, Windows troubleshooting |
-| [Configuration](CONFIGURATION.md) | Runtime defaults, public Vite values, deployment/test settings |
-| [Architecture](ARCHITECTURE.md) | Execution boundaries, lifecycle and established design decisions |
-| [Database](DATABASE.md) | Tables, relationships, migrations and storage invariants |
-| [API](API.md) | Paper HTTP requests, responses, authentication and retry semantics |
-| [Testing](TESTING.md) | Check selection, disposable browser tests and coverage limits |
-| [Deployment](DEPLOYMENT.md) | Images, production topology, backups, upgrades and recovery |
-| [Blockchain coverage](BLOCKCHAIN_COVERAGE.md) | Contract responsibilities and receipt-chain verification |
-| [Devnet](REAL_TRADING.md) | Optional wallet-signed test-fund path and explicit operator setup |
-| [Analytics](ANALYTICS.md) | Kafka/Flink event pipeline, dashboard scope, and delivery gates |
-| [Profiles plan](PROFILES_PLAN.md) | Planned customizable profile pages, editor, sign-in, and Cloudflare hosting; not built yet |
-| [Profiles research](PROFILES_RESEARCH.md) | Phase 0 measurements: bundle baseline, Worker budgets, embedded wallet and DAS comparisons, curated fonts |
-| [PostgreSQL and monitoring plan](POSTGRES_MONITORING_PLAN.md) | Approved move from SQLite to DigitalOcean Managed PostgreSQL, plus Prometheus and Grafana; not built yet |
-| [Maintenance review](MAINTENANCE.md) | Verified documentation gaps and remaining technical debt |
+| [Development](DEVELOPMENT.md) | Toolchain setup, the local validator and staging workflows |
+| [Blockchain coverage](BLOCKCHAIN_COVERAGE.md) | Contract responsibilities and what Solana supplies |
+| [Production ownership](OPERATIONS.md) | Where the application and its deployment live |
 
 [AGENTS.md](../AGENTS.md) is a concise navigation and safety guide for coding agents.
 [CONTRIBUTING.md](../CONTRIBUTING.md) covers contribution policy;
@@ -25,9 +14,11 @@ Start with the root [README](../README.md), then choose the task you need.
 
 ## Historical evidence
 
-[Website walkthrough](WEBSITE_AUDIT.md), [toolchain review](TOOLCHAIN_INSTALL_REVIEW.md),
-[DigitalOcean plan](DIGITALOCEAN_PLAN.md) and the dated files in `qa/` record earlier
-observations or proposals. They are not current setup instructions, deployment
-inventories, or guarantees about the running hosted instance. Keep evidence dated;
-update the task guides above when implementation changes. This review verifies
-repository behavior and local checks, not remote hosting state or current vendor pricing.
+The [toolchain review](TOOLCHAIN_INSTALL_REVIEW.md) records one environment's
+installation decision. It is not current setup instruction and not a guarantee
+about any running host.
+
+Guides for the application — configuration, architecture, database, API,
+testing, deployment, analytics, the profile plans and the PostgreSQL plan — moved
+with the application to the private repository. See
+[production ownership](OPERATIONS.md).

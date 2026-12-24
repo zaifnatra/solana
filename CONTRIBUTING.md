@@ -18,20 +18,16 @@ and releasing work), see the pinned coordination issue
 ## Checks
 
 For a first checkout, follow [development](docs/DEVELOPMENT.md). The
-[documentation map](docs/README.md) links the configuration, API, schema and
-architecture references. Commands and test scope are centralized in
-[testing](docs/TESTING.md); no root npm/Cargo workspace exists.
+[documentation map](docs/README.md) links the remaining references. There is no
+root npm/Cargo workspace.
 
 CI runs these on every pull request. Run the ones for your change before you push.
 
 | Change | Command |
 |---|---|
 | Documentation | `python3 scripts/check-docs.py` (offline local-link and anchor check) |
-| `web/` | In `web/`: `npm run lint`, `npm run build`, `npm run test:client`, `npm run test:devnet` |
-| `service/` | `cd service && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked` |
-| Browser/API integration | Start a disposable paper service, then `cd web && npx playwright install chromium && npm run test:e2e` |
-| Deployment/recovery | `python3 -m unittest discover -s deploy -p "test_*.py"`, then container and restore checks in [DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | `engine/` or `staging/` | `cd engine && cargo test`, then `cd staging && npm run e2e` |
+| Devnet tooling | `python3 -m unittest discover -s deploy -p "test_*.py"` |
 
 The engine checks need Rust, the Solana CLI (2.3.x), and Anchor 0.32.1. See [Run it](README.md#run-it). If you do not have them, CI runs the checks for you.
 
@@ -55,29 +51,26 @@ with mocked API responses. Set `MTL_TEST_URL` to a local running frontend, as fo
 - Optimized media is checked in. To regenerate it, install Pillow and run `python3 scripts/optimize-media.py`; video poster regeneration also needs ffmpeg or `--poster-frame`. Preserve originals and their attribution.
 - UI styles follow `.agents/skills/mtl-design/SKILL.md`.
 
-## Rust service
+## The shared curve source
 
-For changes in `service/`, run `cargo fmt --check`,
-`cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`
-inside that directory. No validator is required. See [API docs](docs/API.md).
+`engine/programs/sol_proj/src/curve.rs` is compiled both by the on-chain program
+here and by the private Puul service, whose CI fails if its copy differs from
+this file. Treat a change to the curve as a change to both repositories, and
+never replace its integer math with floating point.
 
-Preserve the existing frontend's screen layouts, media backgrounds, artist cards,
-wallet controls, and navigation when adding service integration. A backend change
-is not a reason to replace the visual design.
+Curve changes need no validator: `cd engine && cargo test`.
 
 ## Documentation and code conventions
 
 - Keep entry-point instructions in README and link to focused guides in `docs/`.
   Update the relevant guide alongside behavior/configuration changes. Keep dated
   QA reports as historical evidence rather than rewriting their observations.
-- Use existing React function components, adjacent CSS and the checked-in Prettier
-  configuration. Rust follows rustfmt and Clippy. Explain non-obvious constraints,
+- Rust follows rustfmt and Clippy; JavaScript in `staging/` follows the checked-in
+  Prettier configuration. Explain non-obvious constraints,
   recovery behavior and transaction assumptions; avoid comments restating syntax.
-- New database changes require a new ordered migration and upgrade/rejection tests;
-  see [database](docs/DATABASE.md). Preserve legacy symbols and receipt insertion order.
 - Keep shell files LF-terminated. Do not commit generated databases, keys, backups,
   browser credentials, local environment files or build outputs.
-- Keep the service's shared curve source path in sync with Docker and engine code.
+- Keep the curve source stable; the private service compiles this exact file.
   Renaming established directories requires a concrete maintenance benefit and
   updating imports, tests and docs together.
 - Include what changed, why, checks run, and any unavailable checks in PRs. Do not
