@@ -17,7 +17,7 @@ The curve is plain Rust and needs no Solana tools:
 cd engine && cargo test
 ```
 
-The full scenario needs Node 24, Solana CLI 2.3.x or 3.0.x, Anchor 0.32.1 and a POSIX shell
+The full scenario needs Node 24, Solana CLI 4.4.x, Anchor 0.32.3 and a POSIX shell
 (WSL on Windows). From `staging/`:
 
 ```sh

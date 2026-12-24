@@ -7,7 +7,7 @@ mainnet path, and nothing here deploys automatically.
 ## Prepare and build
 
 Prerequisites: the repository's pinned Rust
-engine toolchain, Solana CLI 2.3.x or 3.0.x, Anchor 0.32.1, Node, and the locked staging
+engine toolchain, Solana CLI 4.4.x, Anchor 0.32.3, Node, and the locked staging
 JavaScript dependencies (`npm ci` in `staging/`). The scripts do not install tools.
 Do not run staging's random scenario against devnet: its faucet/funding assumptions
 are for a fresh local validator.

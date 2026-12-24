@@ -22,8 +22,8 @@ jobs:
   engine:
     runs-on: ubuntu-latest
     env:
-      SOLANA_VERSION: v2.3.13
-      ANCHOR_VERSION: 0.32.1
+      SOLANA_VERSION: v4.4.2
+      ANCHOR_VERSION: 0.32.3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

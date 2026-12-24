@@ -34,7 +34,7 @@ The command prints JSON. Look at `pass`, then `checks`:
 
 ## Failures
 
-- **`Missing anchor` or `Missing solana-test-validator`**: the user must install the Solana toolchain (Rust, Solana CLI 2.3.x or 3.0.x, Anchor 0.32.1). Ask before you install anything.
+- **`Missing anchor` or `Missing solana-test-validator`**: the user must install the Solana toolchain (Rust, Solana CLI 4.4.x, Anchor 0.32.3). Ask before you install anything.
 - **`A validator already runs`**: stop the other validator (`pkill solana-test-validator`) or ask the user.
 - **The validator does not start**: read `engine/.anchor/validator.log`.
 - **`DeclaredProgramIdMismatch`**: `declare_id!` in `lib.rs` and `[programs.localnet]` in `engine/Anchor.toml` must be the same address.
