@@ -1,9 +1,30 @@
-# Production operations
+# Production ownership
 
-The private [mtl-ops repository](https://github.com/zaifnatra/mtl-ops) is the production source of truth for image digests, the deployed SQLite volume, operator deployment, backups, restore rehearsals and monitoring. Production access stays with authenticated operators. Public application CI builds and tests images without access to the production host.
+The private [mtl-ops repository](https://github.com/zaifnatra/mtl-ops) holds the
+Puul application and its production operations: the web frontend, the Rust API
+service, image digests, the deployed database, operator deployment, backups,
+restore rehearsals and monitoring. Production access stays with authenticated
+operators.
 
-The public repository retains the Rust trading engine, the paper application, local development, local validator scenarios, and generic recovery tests. Never commit environment files, account tokens, database snapshots, private keys or cloud access tokens to either repository.
+This public repository holds the Solana toolchain: the Anchor program, the
+local-validator simulator and devnet preparation. Everything here runs on your
+own machine.
 
-Production Compose and monitoring copies in this repository are being retired through coordinated changes with the open deployment PRs. Use the private operations checkout for production changes. The unmerged PostgreSQL preparation PRs do not activate a database cutover.
+Never commit environment files, account tokens, database snapshots, private keys
+or cloud access tokens to either repository.
 
-The monitoring files have been copied byte-for-byte into the private repository, where their dedicated workflow validates rules, dashboards, routing, Alloy and Compose wiring. Their activation remains an operator action. The active paper deployment stays on its pinned image during dependency review.
+## The shared curve source
+
+`engine/programs/sol_proj/src/curve.rs` is compiled by both the on-chain program
+here and the private service, so paper prices and on-chain prices agree by
+construction. The private repository keeps a copy at the same relative path and
+fails its build if that copy differs from this one.
+
+A change to the curve is therefore a change to both repositories. Keep its
+integer math intact; never substitute floating point.
+
+## Not activated
+
+The PostgreSQL cutover is prepared but not performed. Its tooling lives in the
+private repository, and the live roles, rehearsal and window remain operator
+actions.

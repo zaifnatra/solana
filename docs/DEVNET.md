@@ -1,43 +1,10 @@
-# Devnet: wallet-signed artist tokens
+# Devnet deployment
 
-The next execution mode is **devnet artist-token trading**. Visitors browse freely;
-a wallet is needed when they approve a trade. Existing paper balances never become
-real SOL and are never merged with on-chain balances. The original design remains.
+`deploy/devnet.py` prepares, builds, deploys and registers artists for your own copy
+of the engine on Solana devnet. Devnet tokens have no monetary value. There is no
+mainnet path, and nothing here deploys automatically.
 
-This repository supplies source code and preparation tooling, not a deployed
-devnet market manifest or evidence of a live wallet trade. Local-validator and
-mocked test coverage do not establish remote deployment. **No real-money mode is
-implemented.** Devnet uses test tokens with no monetary value. The file retains
-its existing path so inbound documentation links continue to work.
-
-## Implemented scope
-
-The browser reads Solana accounts and submits wallet-signed bounded trades directly
-to RPC. The Rust paper service is not a custodian, devnet indexer, transaction relay,
-or onramp. It never converts paper cash/positions to chain assets. The manifest
-identifies configured markets; names/symbols in the paper database do not establish
-on-chain ownership. There is no implemented mainnet launch or payment integration.
-
-## Execution boundary
-
-The devnet client reads actual artist profiles, reserves, token mints and holdings
-from Solana. It builds a bounded trade instruction, asks the wallet to sign, submits
-it, tracks the transaction, and refreshes confirmed state. A quote is not a fill.
-An RPC timeout is not proof that a submitted trade failed. Clients must resolve the
-original signature before retrying a logically new trade.
-
-Trade ABI version 2 uses distinct `buy_token_bounded` and `sell_token_bounded`
-instructions with maximum total debit for buys, minimum net proceeds for sells,
-and an expiry timestamp for both. New Anchor discriminators ensure an old program
-rejects these instructions instead of ignoring appended arguments. These bounds are enforced by the program, not only
-by UI validation. The program, network, fee destination, and artist/mint addresses
-are explicit deployment configuration. Display names and symbols are not identity.
-
-The paper service's SHA-256 receipt journal is an integrity feature for paper
-receipts; it does not settle or authorize these wallet transactions. See
-[blockchain coverage](BLOCKCHAIN_COVERAGE.md) for the distinction.
-
-## Reproducible devnet preparation
+## Prepare and build
 
 Prerequisites: the repository's pinned Rust
 engine toolchain, Solana CLI 2.3.x, Anchor 0.32.1, Node, and the locked staging
@@ -93,7 +60,7 @@ against the full RPC genesis hash `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`
 network settings. It rejects mainnet/testnet/custom RPC URLs and mismatching genesis
 responses. This deliberately excludes paid/provider endpoints from the first setup.
 
-## Explicit devnet deployment and artist registration
+## Deploy and register artists
 
 These are **explicit operator actions**, not automatic setup or test steps.
 Fund only the dedicated devnet payer, artist authority, and fee wallet using the
@@ -120,7 +87,7 @@ It generates the public manifest only
 after all configured artists pass. Partial registration may have succeeded if a later
 artist fails; rerunning verifies existing artists and continues missing registrations.
 
-## Public deployment manifest
+## Generated manifest
 
 The emitted `deploy/devnet-state/public/devnet-markets.json` contains no keys:
 
@@ -144,34 +111,6 @@ The emitted `deploy/devnet-state/public/devnet-markets.json` contains no keys:
 
 There are 1–16 markets with unique symbols of 2–12 uppercase letters/digits,
 starting with a letter.
-The frontend independently validates the manifest and on-chain accounts; absent or
-invalid configuration fails closed instead of showing fake on-chain markets.
-
-After successful registration, copy **only the public manifest** into
-`web/public/devnet-markets.json`. Set build-time environment:
-
-```dotenv
-VITE_TRADING_MODE=devnet
-VITE_SOLANA_RPC_URL=https://api.devnet.solana.com
-VITE_DEVNET_MANIFEST_URL=/devnet-markets.json
-```
-
-The default mode is `paper`. The devnet experience is at `/devnet`; do not silently
-switch existing paper trades or balances. Vite variables are public browser values,
-so no private keys, server API secrets, or private RPC credentials belong there.
-Docker builds must receive the same explicit build arguments and public manifest;
-private deployment state must never be copied into an image. A new image must be
-built for a changed Vite configuration.
-
-## Mainnet is a separate launch decision
-
-Mainnet is outside this implementation. Contract audit, upgrade/fee authority
-management, operational recovery, RPC reliability, asset identity, product rights
-and jurisdiction-specific requirements remain separate launch decisions. This
-guide makes no legal conclusion or vendor integration promise. Changing
-`VITE_TRADING_MODE` does not enable mainnet; network checks reject other genesis
-identities. Keep these boundaries intact during maintenance.
-
 ## Offline validation
 
 ```sh
