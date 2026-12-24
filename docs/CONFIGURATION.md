@@ -111,7 +111,7 @@ service `api`. Operational steps are in [deployment](DEPLOYMENT.md).
 
 A hosted deployment also needs an image reference, a public hostname and a
 certificate contact. Those belong to whatever production bundle you deploy with
-and are not templated here; the bundle serving `mtl-minted.duckdns.org` is
+and are not templated here; the bundle serving `puul.fund` is
 maintained privately.
 
 ## Tests and staging

@@ -114,7 +114,7 @@ these files. Provision only after choosing the account, region, domain, and budg
 ## Hosting a deployment
 
 This repository builds and tests the application; it does not define a hosted
-environment. The runtime bundle that serves `mtl-minted.duckdns.org` — its Compose
+environment. The runtime bundle that serves `puul.fund` — its Compose
 file, Caddy and Nginx gateway configuration, environment template and Grafana
 Alloy monitoring — is maintained privately, because it encodes one specific host,
 domain, network layout and alert routing rather than anything a contributor needs.

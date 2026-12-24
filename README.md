@@ -22,7 +22,7 @@ describes the source; it does not certify which revision a remote host is runnin
 
 The Dockerfile, local Compose files and CI workflows are public alongside the
 application source. The production runtime bundle that serves
-`mtl-minted.duckdns.org` — its Compose file, gateway configuration, environment
+`puul.fund` — its Compose file, gateway configuration, environment
 template and monitoring stack — is maintained privately and is not required to
 develop, build or self-host this application. Local development uses your own database and
 runs on your machine. Each hosted instance keeps its environment configuration,
