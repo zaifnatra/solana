@@ -58,7 +58,6 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f compose.dev.yaml config --quiet
-          MTL_IMAGE=mtl:ci MTL_DOMAIN=example.test ACME_EMAIL=test@example.test docker compose -f compose.production.yaml config --quiet
           for script in deploy/*.sh; do sh -n "$script"; done
           python3 -m unittest discover -s deploy -p 'test_*.py'
       - run: docker compose up --build -d --wait
@@ -97,86 +96,10 @@ jobs:
         run: |
           ./deploy/backup.sh /tmp/mtl-backups
           ./deploy/restore-check.sh /tmp/mtl-backups/*.tgz
-      - name: Validate proxy configurations
-        run: |
-          docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -e MTL_DOMAIN=example.test -e ACME_EMAIL=test@example.test caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile
-          docker run --rm --user 101:101 --read-only --cap-drop ALL --tmpfs /tmp:size=16m,noexec,nosuid \
-            --add-host mtl:127.0.0.1 -v "$PWD/deploy/nginx.conf:/etc/nginx/nginx.conf:ro" \
-            --entrypoint nginx nginx:1.28-alpine -t
       - if: failure()
         run: docker compose logs
       - if: always()
         run: docker compose down
-
-  monitoring:
-    runs-on: ubuntu-latest
-    env:
-      PROMETHEUS_IMAGE: prom/prometheus:v3.5.0
-      ALERTMANAGER_IMAGE: prom/alertmanager:v0.28.1
-      ALLOY_IMAGE: grafana/alloy:v1.9.1
-    steps:
-      - uses: actions/checkout@v4
-      - name: Alert rules and rule tests
-        run: |
-          docker run --rm -v "$PWD/deploy/monitoring/prometheus:/etc/prometheus:ro" \
-            --entrypoint promtool "$PROMETHEUS_IMAGE" check rules /etc/prometheus/rules/mtl.yml
-          docker run --rm -v "$PWD/deploy/monitoring/prometheus:/etc/prometheus:ro" -w /etc/prometheus/tests \
-            --entrypoint promtool "$PROMETHEUS_IMAGE" test rules mtl.test.yml
-      - name: Sync script tests, rendered routing and dashboards
-        env:
-          SMTP_SMARTHOST: smtp.example.test:587
-          SMTP_USERNAME: alerts@example.test
-          SMTP_PASSWORD: placeholder
-          ALERT_EMAIL_FROM: alerts@example.test
-          ALERT_EMAIL_TO: a@example.test, b@example.test
-          CHAT_WEBHOOK_URL: https://discord.example.test/api/webhooks/1/placeholder
-          HEARTBEAT_URL: https://hc-ping.example.test/placeholder
-        run: |
-          python3 -m unittest discover -s deploy/monitoring -p 'test_*.py'
-          python3 deploy/monitoring/check_dashboards.py
-          python3 deploy/monitoring/sync_grafana_cloud.py --render-only /tmp/rendered
-          chmod 0644 /tmp/rendered/*
-          docker run --rm -v /tmp/rendered:/work:ro --entrypoint amtool "$ALERTMANAGER_IMAGE" \
-            check-config /work/alertmanager.yml
-      - name: Alloy configuration loads with every component healthy
-        run: |
-          docker run --rm -v "$PWD/deploy/monitoring/alloy:/etc/alloy:ro" "$ALLOY_IMAGE" fmt /etc/alloy/config.alloy > /dev/null
-          echo placeholder > /tmp/grafana_cloud_token
-          docker run -d --name alloy-check -p 127.0.0.1:12345:12345 \
-            -e GRAFANA_CLOUD_PROM_URL=https://metrics.example.invalid/api/prom/push \
-            -e GRAFANA_CLOUD_PROM_USER=0 -e MTL_DOMAIN=example.invalid \
-            -v /tmp/grafana_cloud_token:/run/secrets/grafana_cloud_token:ro \
-            -v "$PWD/deploy/monitoring/alloy:/etc/alloy:ro" \
-            -v /proc:/host/proc:ro -v /sys:/host/sys:ro -v /:/host/root:ro \
-            "$ALLOY_IMAGE" run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/tmp/alloy /etc/alloy/config.alloy
-          for attempt in $(seq 30); do
-            if curl --fail --silent http://127.0.0.1:12345/-/ready > /dev/null; then break; fi
-            sleep 1
-          done
-          curl --fail --silent http://127.0.0.1:12345/api/v0/web/components > /tmp/components.json
-          python3 - <<'EOF'
-          import json, sys
-          components = json.load(open("/tmp/components.json"))
-          bad = [(c["localID"], c["health"]["state"]) for c in components if c["health"]["state"] != "healthy"]
-          print(f"{len(components)} components, unhealthy: {bad}")
-          sys.exit(1 if bad or not components else 0)
-          EOF
-      - if: always()
-        run: docker logs alloy-check 2>&1 | tail -n 50; docker rm -f alloy-check || true
-      - name: Compose override and pinned images
-        run: |
-          echo placeholder > /tmp/grafana_cloud_token
-          export MTL_IMAGE=mtl:ci MTL_DOMAIN=example.test ACME_EMAIL=test@example.test \
-            GRAFANA_CLOUD_PROM_URL=https://metrics.example.test/api/prom/push GRAFANA_CLOUD_PROM_USER=0 \
-            GRAFANA_CLOUD_TOKEN_FILE=/tmp/grafana_cloud_token
-          docker compose -f compose.production.yaml -f compose.monitoring-agents.yaml config --quiet
-          mimirtool=$(python3 -c 'import sys; sys.path.insert(0, "deploy/monitoring"); import sync_grafana_cloud as s; print(s.MIMIRTOOL_IMAGE)')
-          images=$( { docker compose -f compose.production.yaml -f compose.monitoring-agents.yaml config --images
-                      echo "$PROMETHEUS_IMAGE"; echo "$ALERTMANAGER_IMAGE"; echo "$mimirtool"; } \
-                    | sort -u | grep -v '^mtl:ci$')
-          for image in $images; do
-            docker manifest inspect "$image" > /dev/null || { echo "Pinned image not found: $image"; exit 1; }
-          done
 
   web:
     runs-on: ubuntu-latest

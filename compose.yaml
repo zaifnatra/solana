@@ -1,5 +1,5 @@
 # Local production-style build. For hot reload: compose.dev.yaml.
-# For public TLS deployment of a published image: compose.production.yaml.
+# Public TLS deployment of a published image is configured outside this repository.
 services:
   mtl:
     build:

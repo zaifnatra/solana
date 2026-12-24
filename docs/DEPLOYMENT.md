@@ -10,8 +10,11 @@ No container configuration enables real-money trading or submits Solana transact
 | --- | --- |
 | Develop with Vite hot reload and Rust rebuilds | `make dev` (`compose.dev.yaml`) |
 | Run the full release-style app from source | `make up` (`compose.yaml`) |
-| Deploy a published image with TLS and rate limits | `compose.production.yaml` |
 | Native development without Docker | [Development guide](DEVELOPMENT.md) |
+
+Deploying a published image behind TLS needs a gateway, environment file and
+monitoring that this repository does not ship; see
+[hosting a deployment](#hosting-a-deployment).
 
 Docker Engine / Docker Desktop with the Compose plugin is required for the container
 commands. Development and local release-style Compose both use port 8080; stop one
@@ -108,73 +111,59 @@ because the service runs on a Droplet. See the
 No Droplet, domain, cloud account, image publication, or paid resource is created by
 these files. Provision only after choosing the account, region, domain, and budget.
 
-## Production setup
+## Hosting a deployment
 
-Prerequisites: one Linux host with Docker/Compose, an SSH key, a domain pointing at
-the host, and a published MTL image. On the host, allow SSH only from the operator's
-addresses, and public TCP 80/443 (UDP 443 is optional HTTP/3). Never publish 8080.
-Copy the Compose file and `deploy/` directory from the same release as the image.
+This repository builds and tests the application; it does not define a hosted
+environment. The runtime bundle that serves `puul.fund` — its Compose
+file, Caddy and Nginx gateway configuration, environment template and Grafana
+Alloy monitoring — is maintained privately, because it encodes one specific host,
+domain, network layout and alert routing rather than anything a contributor needs.
 
-```sh
-cp deploy/production.env.example deploy/production.env
-# Edit MTL_IMAGE, MTL_DOMAIN, ACME_EMAIL, and optional account/data-volume settings.
-docker compose --env-file deploy/production.env -f compose.production.yaml config --quiet
-docker compose --env-file deploy/production.env -f compose.production.yaml pull
-docker compose --env-file deploy/production.env -f compose.production.yaml up -d --wait
-curl --fail https://YOUR_DOMAIN/readyz
-```
+To host your own instance you need, beyond a published image:
 
-Set `MTL_IMAGE` to the workflow's `ghcr.io/...@sha256:...` value. Caddy handles TLS
-issuance and renewal. Its certificate data lives in a persistent volume. Nginx is an
-internal gateway; the application is on a separate internal network. Only Caddy
-has published ports. No Docker socket is mounted into any service.
+- a Linux host with Docker and Compose, SSH restricted to operator addresses, and
+  public TCP 80/443 only (UDP 443 is optional HTTP/3). Never publish 8080;
+- a TLS terminator that obtains and renews certificates, keeping its certificate
+  data on a persistent volume;
+- an internal gateway enforcing request limits, with the application on a separate
+  internal network so only the terminator publishes ports, and no Docker socket
+  mounted into any service;
+- an environment file supplying the pinned image digest, public hostname and
+  certificate contact. Never commit the populated copy.
 
-### Request limits and proxy trust
-
-Nginx limits account creation to five requests/minute per client, with a burst of
-five, and other API requests to ten/second, with a burst of thirty. Each client has
-a thirty-connection ceiling. Exceeding a gateway limit returns 429. Request bodies
-are capped at 16 KiB by the gateway; the service may impose stricter endpoint limits.
-These are adjustable starting values, not protection against every form of abuse.
-
-Caddy overwrites `X-MTL-Client-IP` from the immediate network peer. Nginx trusts
-**only 172.30.251.10**, the configured Caddy address, to provide that value. It clears
-proxy identity headers before forwarding to Rust. Client-supplied `X-Forwarded-For`
-is never used for rate-limit identity. The backend also has its own global signup
-limit and account ceiling.
-
-The proxy network uses `172.30.251.0/24`. If it overlaps an existing host/VPN network,
-change the network and both static addresses in Compose **and** the exact trusted
-Caddy address in `deploy/nginx.conf` together. Do not expose the gateway directly.
-When adding a CDN in front, the default limits apply to CDN edge addresses. Configure
-a verified trusted-CDN chain deliberately; do not simply trust arbitrary forwarding
-headers.
+Two rate-limiting details are worth repeating, because getting them wrong is a
+security problem rather than a configuration preference. The terminator must
+**overwrite** the client-address header it passes inward from the immediate network
+peer, and the gateway must trust that header from the terminator's address alone.
+A client-supplied `X-Forwarded-For` must never become rate-limit identity. If you
+put a CDN in front, the limits then apply to CDN edge addresses; configure a
+verified trusted-CDN chain deliberately. The service additionally enforces its own
+global signup limit and account ceiling, so a gateway misconfiguration is not the
+only line of defence.
 
 ## Configuration and monitoring
 
 The [configuration reference](CONFIGURATION.md) owns variable defaults, native vs
-container scope, Vite build-time settings and test options. The production template
-is `deploy/production.env.example`; never commit its populated copy.
+container scope, Vite build-time settings and test options.
 
-The binary does not automatically read `.env` files. Compose receives production
+The binary does not automatically read `.env` files. Compose receives deployment
 values through `--env-file`. Do not commit the real environment file.
 
 Monitor `/readyz` externally and track 5xx/429 responses, container restarts, disk
 space, backup age, and database growth. `/healthz` checks liveness; `/readyz` checks
 storage. `/metrics` provides aggregate Prometheus metrics and is deliberately
-blocked by the public gateway. A local monitoring agent can fetch it privately:
+blocked by a correctly configured public gateway. A local monitoring agent can
+fetch it privately from inside the deployment:
 
 ```sh
-docker compose --env-file deploy/production.env -f compose.production.yaml exec -T mtl \
+docker compose --env-file YOUR_ENV_FILE -f YOUR_COMPOSE_FILE exec -T mtl \
   curl --fail --silent http://127.0.0.1:8080/metrics
 ```
 
-Monitoring uses the Grafana Cloud free tier. Start production with
-`-f compose.production.yaml -f compose.monitoring-agents.yaml` to add a Grafana Alloy
-agent, which scrapes the service's private metrics port (`MTL_METRICS_BIND`), Caddy, the
-host and the containers over the Docker networks, without publishing any port. Setup,
-uploading rules and dashboards, alert routing, the alert drill and a runbook for each
-alert are in [deploy/monitoring/README.md](../deploy/monitoring/README.md).
+Bind that port with `MTL_METRICS_BIND` and scrape it over an internal Docker
+network rather than publishing it. The alert rules, dashboards, routing and
+per-alert runbooks for the maintained deployment are private and are not needed to
+run or develop the application.
 
 Gateway logs exclude query strings and authorization headers. The service uses
 structured logs. TLS headers allow HTTPS image/audio previews and wallet/RPC
@@ -195,11 +184,12 @@ Local Compose:
 ./deploy/restore-check.sh backups/mtl-TIMESTAMP-PID.tgz
 ```
 
-Production Compose (use these variables for all backup/restore scripts):
+A hosted deployment (use these variables for all backup/restore scripts, pointing
+them at that deployment's own Compose and environment files):
 
 ```sh
-export MTL_COMPOSE_FILE=compose.production.yaml
-export MTL_ENV_FILE=deploy/production.env
+export MTL_COMPOSE_FILE=/path/to/your/compose.production.yaml
+export MTL_ENV_FILE=/path/to/your/production.env
 ./deploy/backup.sh /path/to/private/backups
 ./deploy/restore-check.sh /path/to/private/backups/mtl-TIMESTAMP-PID.tgz
 ```

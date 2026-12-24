@@ -96,24 +96,25 @@ Changing runtime environment cannot change an already compiled browser bundle.
 public devnet manifest into `web/public/`; keep keypairs and private configuration
 out of the image. See [devnet](REAL_TRADING.md) for that explicit operator workflow.
 
-## Production and backup scripts
+## Backup and recovery scripts
 
-Use `deploy/production.env.example` with
-`docker compose --env-file deploy/production.env -f compose.production.yaml ...`.
-The actual environment file is ignored. These values configure infrastructure,
-not browser identity or paper account recovery.
+These values configure infrastructure, not browser identity or paper account
+recovery. They are read by the backup and recovery scripts in `deploy/`, which
+work against any Compose deployment.
 
 | Variable | Default / requirement |
 | --- | --- |
-| `MTL_IMAGE` | Required production image; pin its immutable digest |
-| `MTL_DOMAIN` | Required public hostname for Caddy |
-| `ACME_EMAIL` | Required certificate contact |
 | `MTL_DATA_VOLUME` | `mtl-production-data`; select a new restored volume deliberately |
 | `MTL_COMPOSE_FILE` | Backup/recovery scripts default to `compose.yaml` |
 | `MTL_ENV_FILE` | Unset; optional environment-file path passed by backup/recovery scripts |
 
-Backup scripts target a service named `mtl` (release/production), not the development
-service `api`. Production operational steps are in [deployment](DEPLOYMENT.md).
+Backup scripts target a service named `mtl` (release style), not the development
+service `api`. Operational steps are in [deployment](DEPLOYMENT.md).
+
+A hosted deployment also needs an image reference, a public hostname and a
+certificate contact. Those belong to whatever production bundle you deploy with
+and are not templated here; the bundle serving `puul.fund` is
+maintained privately.
 
 ## Tests and staging
 
