@@ -50,7 +50,7 @@ tests it:
 python3 -m unittest discover -s deploy -p 'test_*.py'
 ```
 
-Devnet uses test funds only. Deploying a program or submitting transactions is an
+See the [devnet guide](DEVNET.md). Devnet uses test funds only. Deploying a program or submitting transactions is an
 explicit operator action; do not treat either as routine validation.
 
 ## Documentation checks
@@ -70,7 +70,6 @@ This validates local Markdown links and anchors offline.
 | Program address mismatch | The runner loads the program at its declared address. Do not run `anchor keys sync` to "fix" this. |
 | `cargo` uses the wrong toolchain | Run Cargo from `engine/`, which has its own `rust-toolchain.toml`. |
 | `npm ci` reports Windows file locks | Stop that project's Vite process before reinstalling dependencies. |
-| Prettier flags every file after a Windows checkout | Check `git ls-files --eol`; repository text uses LF. `.gitattributes` applies on checkout; existing working files may still need LF normalization. |
 | Shell script fails to execute in a container | Check LF endings. `.gitattributes` enforces LF for `*.sh`. |
 
 Validator output on a failed scenario is in `engine/.anchor/validator.log`.

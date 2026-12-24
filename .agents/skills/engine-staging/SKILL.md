@@ -5,7 +5,7 @@ description: Opens the staging dashboard for manual engine testing, and runs the
 
 # Engine staging
 
-`staging/` runs the real program from `engine/` on a local validator. It is separate from `web/`.
+`staging/` runs the real program from `engine/` on a local validator.
 
 | File | Purpose |
 |---|---|
