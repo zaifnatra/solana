@@ -4,6 +4,7 @@ import GlassDialog from './GlassDialog';
 import { DEVNET_ENABLED } from '../devnet/config';
 import './Header.css';
 import Navbar from './Navbar';
+import Wordmark from './Wordmark';
 
 const LazyWalletPromptButton = lazy(() =>
   import('./WalletProviders').then((module) => ({ default: module.WalletPromptButton })),
@@ -68,7 +69,7 @@ export default function Header({ title, devnet = false }) {
     <>
       <header className="app-header">
         <Link className="brand" to="/" aria-label="Puul home">
-          <span className="brand-type">puul</span>
+          <Wordmark className="brand-wordmark" />
         </Link>
         <Navbar desktop />
         <div className="header-actions">
@@ -156,7 +157,7 @@ export default function Header({ title, devnet = false }) {
         </div>
       </section>
       {help && (
-        <GlassDialog title="How MTL works" onClose={() => setHelp(false)}>
+        <GlassDialog title="How Puul works" onClose={() => setHelp(false)}>
           <p>
             {devnet
               ? 'Buy and sell registered artist tokens with your wallet on Solana devnet.'

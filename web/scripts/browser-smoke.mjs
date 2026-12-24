@@ -61,7 +61,7 @@ try {
 
     await page.getByRole('button', { name: 'Open profile menu', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
-    await dialog().getByRole('heading', { name: 'How MTL works', exact: true }).waitFor();
+    await dialog().getByRole('heading', { name: 'How Puul works', exact: true }).waitFor();
     await dialog().getByRole('button', { name: 'Close dialog', exact: true }).press('Escape');
     await dialog().waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Open profile menu', exact: true }).click();

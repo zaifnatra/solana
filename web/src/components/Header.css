@@ -20,11 +20,10 @@
 .brand:hover {
   color: var(--ink);
 }
-.brand-type {
-  font-size: 32px;
-  font-family: Georgia, 'Times New Roman', serif;
-  line-height: 0.8;
-  letter-spacing: -2px;
+.brand-wordmark {
+  display: block;
+  width: 104px;
+  height: auto;
 }
 .header-actions {
   display: flex;
@@ -194,8 +193,8 @@ button.dropdown-item:hover {
     height: 82px;
     gap: 12px;
   }
-  .brand-type {
-    font-size: 28px;
+  .brand-wordmark {
+    width: 88px;
   }
   .header-actions {
     gap: 9px;
