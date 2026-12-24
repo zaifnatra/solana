@@ -29,7 +29,7 @@ CI runs these on every pull request. Run the ones for your change before you pus
 | `engine/` or `staging/` | `cd engine && cargo test`, then `cd staging && npm run e2e` |
 | Devnet tooling | `python3 -m unittest discover -s deploy -p "test_*.py"` |
 
-The engine checks need Rust, the Solana CLI (2.3.x), and Anchor 0.32.1. See [Run it](README.md#run-it). If you do not have them, CI runs the checks for you.
+The engine checks need Rust, the Solana CLI (2.3.x or 3.0.x), and Anchor 0.32.1. See [Run it](README.md#run-it). If you do not have them, CI runs the checks for you.
 
 ## Where things go
 

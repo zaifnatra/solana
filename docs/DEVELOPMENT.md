@@ -24,7 +24,7 @@ it rather than substituting a different toolchain.
 ## On-chain development
 
 For the full program you need that pinned Rust version, Anchor 0.32.1, Solana
-CLI 2.3.x, Node 24 and a POSIX shell:
+CLI 2.3.x or 3.0.x, Node 24 and a POSIX shell:
 
 ```sh
 cd staging

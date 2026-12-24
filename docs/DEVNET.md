@@ -7,7 +7,7 @@ mainnet path, and nothing here deploys automatically.
 ## Prepare and build
 
 Prerequisites: the repository's pinned Rust
-engine toolchain, Solana CLI 2.3.x, Anchor 0.32.1, Node, and the locked staging
+engine toolchain, Solana CLI 2.3.x or 3.0.x, Anchor 0.32.1, Node, and the locked staging
 JavaScript dependencies (`npm ci` in `staging/`). The scripts do not install tools.
 Do not run staging's random scenario against devnet: its faucet/funding assumptions
 are for a fresh local validator.
@@ -44,14 +44,13 @@ python3 deploy/devnet.py build
 ```
 
 `prepare` copies `engine/` into `deploy/devnet-state/workspace/`, excluding build
-outputs, then replaces only that copy's declared program ID and fixed fee wallet.
+outputs, then replaces only that copy's declared program ID.
 It writes an isolated Anchor config and copies the program identity into the local
 build directory. The shared engine source, original program identity, and staging
 configuration are unchanged. An existing prepared workspace is not overwritten;
 move it aside and prepare again after changing source/configuration.
 
-`build` validates the resulting IDL's program ID, fee destination, and bounded
-trade ABI. It emits public IDL and build hashes under `deploy/devnet-state/public/`.
+`build` validates the resulting IDL's program ID and bounded trade ABI. It emits public IDL and build hashes under `deploy/devnet-state/public/`.
 It does not deploy. CLI errors retain diagnostics in a private mode-600 log under
 `deploy/devnet-state/logs/`; inspect those locally, redact before sharing.
 
@@ -87,6 +86,11 @@ It generates the public manifest only
 after all configured artists pass. Partial registration may have succeeded if a later
 artist fails; rerunning verifies existing artists and continues missing registrations.
 
+`register` also creates the platform configuration, with the payer as admin and guardian,
+and opens each market. In the configuration, `startup_share_bps` is the startup's part of
+the 5% fee (5000 is half) and each artist's `max_supply` is its supply cap. Rerunning
+applies a changed cap. If the on-chain configuration differs from the file, it stops.
+
 ## Generated manifest
 
 The emitted `deploy/devnet-state/public/devnet-markets.json` contains no keys:
@@ -94,11 +98,10 @@ The emitted `deploy/devnet-state/public/devnet-markets.json` contains no keys:
 ```json
 {
   "version": 1,
-  "abi_version": 2,
+  "abi_version": 3,
   "cluster": "devnet",
   "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "program_id": "<generated program public key>",
-  "platform_wallet": "<chosen fee-wallet public key>",
   "markets": [{
     "symbol": "DEMO",
     "name": "Your devnet artist",
