@@ -30,24 +30,30 @@ shares after each burst and verifies exact payouts after liquidation.
 
 ## Check a compatible application client
 
-Use a trusted local MTL Ops web directory with its dependencies installed.
-This option executes code from that directory. It requires the ABI 3 engine,
-staging helpers and matching ABI 3 web client. Until the program changes land,
-run these scripts with the engine and staging files from [PR #87](https://github.com/zaifnatra/solana/pull/87)
-in a disposable build directory. Keep the client outside this repository.
+Use a trusted checkout of MTL Ops with the ABI 3 client and its 1% price
+limit. This runs code from that checkout. Keep it outside this repository.
+From the Solana repository root, with the two repositories side by side, run
 
 ```sh
-export MTL_WEB_DIR=/absolute/path/to/mtl-ops/web
-(cd "$MTL_WEB_DIR" && npm ci && npm run test:devnet)
-MTL_WEB_DIR="$MTL_WEB_DIR" bash scripts/market-burst.sh 20 8 > burst.json
+(cd staging && npm ci)
+web=$(cd ../mtl-ops/web && pwd) || exit 1
+(cd "$web" && npm ci && npm run test:devnet) &&
+    MTL_WEB_DIR="$web" bash scripts/market-burst.sh 20 8 > burst.json
 ```
 
 The runner supplies the newly generated IDL to the client's parity tests.
 It reads the local markets through the client's decoder and compares each
 client quote, instruction data, program ID and ordered account permissions
 against Anchor. Only matching instructions from the client are signed and
-sent. The client signs exact quotes, so Anchor builds the orders in
-`sameMarketTolerant`. The application network guard, wallet dialog, priority fee policy,
+sent. Anchor builds the synthetic worst-case orders in `sameMarketTolerant`.
+
+The separate `clientTolerance` results use the application’s 1% fee-inclusive
+limit with two traders, independent of the requested rounds and width.
+Starting at 98 tokens, the second buy exceeds the cap and the second sell
+falls below the minimum. Starting at 100, both buys and both sells must fill.
+The runner checks the executed prices and balances in both cases.
+
+The application network guard, wallet dialog, priority fee policy,
 submission retries and production service are outside this check.
 
 ## Reading results

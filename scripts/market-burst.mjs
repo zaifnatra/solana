@@ -1,7 +1,7 @@
 // Localnet only. Run via bash scripts/market-burst.sh [rounds] [width].
 // Measures pre-signed dispatch through confirmed status. Excludes quoting,
 // signing, warm-up and reconciliation.
-import { accrue, feeMode, loadClient, withdraw } from './market-client.mjs';
+import { accrue, feeMode, loadClient, onePercent, withdraw } from './market-client.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -96,7 +96,11 @@ async function main({ rounds, width }) {
     }
 
     // `tolerant` orders accept the worst price of their burst, so all of them must fill.
-    async function benchmark(shared, tolerant = false) {
+    async function benchmark(shared, tolerant = false, initialHolding = null) {
+        // Two equal orders at supply 98 or 100 straddle the 1% threshold.
+        const probe = initialHolding !== null;
+        const participants = probe ? traders.slice(0, 2) : traders;
+        const expectOne = probe ? initialHolding === 49 : shared && !tolerant;
         const markets = await Promise.all(Array.from({ length: shared ? 1 : width }, async () => {
             const artist = Keypair.generate();
             await s.fund(artist.publicKey, 1);
@@ -114,10 +118,10 @@ async function main({ rounds, width }) {
             for (const item of items) await run(item);
         }
         // Even a trader who loses every buy can sell in every round.
-        const orders = traders.map((trader, i) => {
+        const orders = participants.map((trader, i) => {
             const market = markets[shared ? 0 : i];
             const ata = utils.token.associatedAddress({ mint: market.mint, owner: trader.publicKey });
-            return { trader, market, ata, held: rounds + 1 };
+            return { trader, market, ata, held: initialHolding ?? (rounds + 1) };
         });
         let fees = accrued ? 0 : await connection.getBalance(platform);
         function recordFee(market, quote) {
@@ -153,14 +157,19 @@ async function main({ rounds, width }) {
         }
         await reconcile();
         const samples = { buy: [], sell: [] };
-        for (let round = 0; round < rounds; round++) {
+        for (let round = 0; round < (probe ? 1 : rounds); round++) {
             for (const side of ['buy', 'sell']) {
                 const quotes = await Promise.all(markets.map(m => s.quote(side, m.artist, 1)));
                 const supply = shared ? orders.reduce((n, o) => n + o.held, 0) : null;
+                const limits = quotes.map(q => {
+                    const total = BigInt(q.totalLamports);
+                    if (probe) return onePercent(total, side);
+                    return tolerant ? worstTotal(side, supply, width) : total;
+                });
                 const block = await connection.getLatestBlockhash();
                 const wires = await Promise.all(orders.map(async ({ trader, market, ata }, i) => {
                     const q = quotes[shared ? 0 : i];
-                    const limit = tolerant ? worstTotal(side, supply, width) : BigInt(q.totalLamports);
+                    const limit = limits[shared ? 0 : i];
                     const args = [new BN(1), new BN(limit.toString()), new BN(q.expiresAt)];
                     const buy = side === 'buy';
                     const method = buy ? program.methods.buyTokenBounded(...args) : program.methods.sellTokenBounded(...args);
@@ -169,10 +178,10 @@ async function main({ rounds, width }) {
                         tokenMint: market.mint, userTokenAccount: ata,
                         ...(accrued ? { config: s.config } : { platformWallet: platform }),
                     }).transaction();
-                    // The client signs exact quotes only, so tolerant orders are built by Anchor.
+                    // Only Anchor uses the synthetic worst-of-burst bound.
                     if (client && !tolerant) {
                         assert.equal(tx.instructions.length, 1);
-                        tx.instructions[0] = client.instruction(market, trader.publicKey, side, q, tx.instructions[0]);
+                        tx.instructions[0] = client.instruction(market, trader.publicKey, side, q, tx.instructions[0], probe);
                     }
                     tx.feePayer = trader.publicKey;
                     tx.recentBlockhash = block.blockhash;
@@ -188,15 +197,16 @@ async function main({ rounds, width }) {
                     return { signature, err: value.err, ms: performance.now() - start };
                 }));
                 samples[side].push({ rows, elapsedMs: performance.now() - start });
-                verify(rows, shared && !tolerant, limitCode);
+                verify(rows, expectOne, limitCode);
                 const fills = await Promise.all(rows.map(r => r.err === null ? settled(r.signature) : null));
                 fills.forEach((fill, i) => {
                     if (!fill) return;
                     rows[i].cu = fill.cu;
                     const { isBuy, totalLamports } = fill;
                     assert.equal(isBuy, side === 'buy');
-                    if (!tolerant) return assert.equal(totalLamports, BigInt(quotes[shared ? 0 : i].totalLamports));
-                    const worst = worstTotal(side, supply, width);
+                    if (!tolerant && !probe) return assert.equal(totalLamports, BigInt(quotes[shared ? 0 : i].totalLamports));
+                    const worst = limits[shared ? 0 : i];
+                    assert.equal(totalLamports, worstTotal(side, fill.supplyBefore, 1));
                     assert(isBuy ? totalLamports <= worst : totalLamports >= worst, 'Filled past the signed limit');
                 });
                 if (shared) verifyChain(fills.filter(Boolean), supply);
@@ -226,12 +236,17 @@ async function main({ rounds, width }) {
         }
         return { buy: summarize(samples.buy), sell: summarize(samples.sell) };
     }
+    const clientTolerance = client ? {
+        bps: 100,
+        outside: await benchmark(true, false, 49),
+        inside: await benchmark(true, false, 50),
+    } : undefined;
     const sameMarket = await benchmark(true);
     const sameMarketTolerant = await benchmark(true, true);
     const distinctMarkets = await benchmark(false);
     console.log(JSON.stringify({
         localnet: true, programSha256, mode, client: client ? 'external' : 'anchor',
-        rounds, width, sameMarket, sameMarketTolerant, distinctMarkets,
+        rounds, width, clientTolerance, sameMarket, sameMarketTolerant, distinctMarkets,
     }, null, 2));
 }
 
