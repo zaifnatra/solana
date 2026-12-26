@@ -29,6 +29,7 @@ when you stop early, and never push to `main` or merge any PR.
 | Path | Responsibility |
 | --- | --- |
 | `engine/programs/sol_proj/src/curve.rs` | Integer bonding-curve math; unit-tested without a validator |
+| `engine/programs/sol_proj/src/accounting.rs` | Fee split and the balance a market must hold; unit-tested |
 | `engine/programs/sol_proj/src/` | The Anchor program: artist profile PDAs, bounded buy/sell, fees |
 | `staging/` | Disposable local-validator dashboard and seeded/adversarial scenarios |
 | `deploy/devnet.py`, `devnet-register.mjs` | Explicitly invoked devnet preparation |
@@ -53,7 +54,9 @@ Run commands in the specified directory; there is no root npm or Cargo workspace
   preserve checked lamport math and fee-inclusive bounds.
 - Bounded buy/sell enforce the signed fee-inclusive maximum/minimum and expiry on-chain.
   Do not reintroduce unbounded instruction names.
-- The program rejects any fee address other than the fixed platform wallet.
+- Selling must never depend on the pause, a market's approval or cap, or a third party's
+  wallet. Fees accrue in the market account and are withdrawn by separate instructions.
+- Every instruction that moves market lamports must end with `check_solvent`.
 - Do not run staging scenarios on devnet, deploy contracts, publish images or submit
   wallet transactions as routine validation. Devnet uses test funds only, and deploying
   is an explicit operator action.

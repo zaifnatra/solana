@@ -7,11 +7,13 @@
   "program_keypair": "deploy/devnet-state/keys/program.json",
   "fee_wallet_keypair": "deploy/devnet-state/keys/fee.json",
   "platform_wallet": "REPLACE_WITH_PUBLIC_KEY_OF_YOUR_FEE_WALLET",
+  "startup_share_bps": 5000,
   "artists": [
     {
       "symbol": "DEMO",
       "name": "Your devnet artist",
-      "keypair": "deploy/devnet-state/keys/artist.json"
+      "keypair": "deploy/devnet-state/keys/artist.json",
+      "max_supply": 1000
     }
   ]
 }

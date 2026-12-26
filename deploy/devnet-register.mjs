@@ -52,6 +52,37 @@ async function run() {
   if (!programData.data.subarray(45, 45 + binary.length).equals(binary) || programData.data.subarray(45 + binary.length).some(byte => byte !== 0)) fail('Deployed program bytes do not match the local build');
   const feeAccount = await connection.getAccountInfo(fee, 'finalized');
   if (!feeAccount || !feeAccount.owner.equals(SystemProgram.programId) || feeAccount.data.length !== 0) fail('Fund the chosen devnet fee wallet first; it must be an ordinary system wallet');
+
+  // Submits one transaction, rechecking the network immediately before it.
+  const submit = async (instruction, extra = []) => {
+    if (await connection.getGenesisHash() !== GENESIS) fail('RPC genesis changed');
+    const transaction = new Transaction().add(instruction);
+    transaction.feePayer = payer.publicKey;
+    const signers = [payer, ...extra.filter(kp => !kp.publicKey.equals(payer.publicKey))];
+    await sendAndConfirmTransaction(connection, transaction, signers, {commitment: 'finalized', preflightCommitment: 'finalized'});
+  };
+
+  // The payer is the admin and the guardian on devnet. A real network needs a multisig.
+  const [configAddress, configBump] = PublicKey.findProgramAddressSync([Buffer.from('config')], program);
+  const share = Buffer.alloc(2); share.writeUInt16LE(config.startup_share_bps);
+  if (!await connection.getAccountInfo(configAddress, 'finalized')) {
+    await submit(new TransactionInstruction({
+      programId: program,
+      keys: [
+        {pubkey: payer.publicKey, isSigner: true, isWritable: true},
+        {pubkey: configAddress, isSigner: false, isWritable: true},
+        {pubkey: program, isSigner: false, isWritable: false},
+        {pubkey: programDataAddress, isSigner: false, isWritable: false},
+        {pubkey: SystemProgram.programId, isSigner: false, isWritable: false},
+      ],
+      data: Buffer.concat([discriminator('global:initialize_config'), payer.publicKey.toBuffer(), payer.publicKey.toBuffer(), fee.toBuffer(), share]),
+    }));
+  }
+  const configAccount = await connection.getAccountInfo(configAddress, 'finalized');
+  // Layout: tag, admin, pending admin, guardian, fee wallet, share, paused, bump.
+  const expectedConfig = Buffer.concat([discriminator('account:PlatformConfig'), payer.publicKey.toBuffer(), Buffer.alloc(32), payer.publicKey.toBuffer(), fee.toBuffer(), share, Buffer.from([0, configBump])]);
+  if (!configAccount || !configAccount.owner.equals(program) || !configAccount.data.equals(expectedConfig)) fail('The on-chain platform configuration differs from this file, or buying is paused');
+
   const markets = [];
   const symbols = new Set();
   const authorities = new Set();
@@ -65,9 +96,7 @@ async function run() {
     const [mint] = PublicKey.findProgramAddressSync([Buffer.from('mint'), authority.publicKey.toBuffer()], program);
     let [profileAccount, mintAccount] = await connection.getMultipleAccountsInfo([profile, mint], 'finalized');
     if (!profileAccount && !mintAccount) {
-      // Recheck immediately before the only transaction-producing operation.
-      if (await connection.getGenesisHash() !== GENESIS) fail('RPC genesis changed');
-      const instruction = new TransactionInstruction({
+      await submit(new TransactionInstruction({
         programId: program,
         keys: [
           {pubkey: authority.publicKey, isSigner: true, isWritable: true},
@@ -78,23 +107,35 @@ async function run() {
           {pubkey: RENT, isSigner: false, isWritable: false},
         ],
         data: discriminator('global:register_artist'),
-      });
-      const transaction = new Transaction().add(instruction);
-      transaction.feePayer = payer.publicKey;
-      const signers = payer.publicKey.equals(authority.publicKey) ? [payer] : [payer, authority];
-      await sendAndConfirmTransaction(connection, transaction, signers, {commitment: 'finalized', preflightCommitment: 'finalized'});
+      }), [authority]);
       [profileAccount, mintAccount] = await connection.getMultipleAccountsInfo([profile, mint], 'finalized');
     }
-    if (!profileAccount || !profileAccount.owner.equals(program) || profileAccount.data.length < 81 || !profileAccount.data.subarray(0, 8).equals(discriminator('account:ArtistProfile')) || !new PublicKey(profileAccount.data.subarray(8, 40)).equals(authority.publicKey) || !new PublicKey(profileAccount.data.subarray(40, 72)).equals(mint) || profileAccount.data[80] !== bump) fail('Artist profile failed verification');
-    if (!mintAccount || !mintAccount.owner.equals(TOKEN) || mintAccount.data.length !== 82 || mintAccount.data.readUInt32LE(0) !== 1 || !new PublicKey(mintAccount.data.subarray(4, 36)).equals(profile) || mintAccount.data[44] !== 0 || mintAccount.data[45] !== 1 || mintAccount.data.readUInt32LE(46) !== 1 || !new PublicKey(mintAccount.data.subarray(50, 82)).equals(profile)) fail('Artist mint failed verification');
+    if (!profileAccount || !profileAccount.owner.equals(program) || profileAccount.data.length !== 170 || !profileAccount.data.subarray(0, 8).equals(discriminator('account:ArtistProfile')) || !new PublicKey(profileAccount.data.subarray(8, 40)).equals(authority.publicKey) || !new PublicKey(profileAccount.data.subarray(40, 72)).equals(mint) || profileAccount.data[80] !== bump) fail('Artist profile failed verification');
+    if (!mintAccount || !mintAccount.owner.equals(TOKEN) || mintAccount.data.length !== 82 || mintAccount.data.readUInt32LE(0) !== 1 || !new PublicKey(mintAccount.data.subarray(4, 36)).equals(profile) || mintAccount.data[44] !== 0 || mintAccount.data[45] !== 1 || mintAccount.data.readUInt32LE(46) !== 0) fail('Artist mint failed verification');
     const curveSupply = profileAccount.data.readBigUInt64LE(72);
     const mintedSupply = mintAccount.data.readBigUInt64LE(36);
     // A holder can burn SPL tokens directly without redeeming the curve reserve.
     // This reduces actual mint supply without decrementing the curve counter.
     if (curveSupply > 100_000n || mintedSupply > curveSupply) fail('Invalid profile/mint supply relationship');
+    // Approve buying with the configured cap. Offsets: buys_enabled 145, max_supply 146.
+    const approved = data => data[145] === 1 && data.readBigUInt64LE(146) === BigInt(artist.max_supply);
+    if (!approved(profileAccount.data)) {
+      const terms = Buffer.alloc(9); terms[0] = 1; terms.writeBigUInt64LE(BigInt(artist.max_supply), 1);
+      await submit(new TransactionInstruction({
+        programId: program,
+        keys: [
+          {pubkey: payer.publicKey, isSigner: true, isWritable: false},
+          {pubkey: configAddress, isSigner: false, isWritable: false},
+          {pubkey: profile, isSigner: false, isWritable: true},
+        ],
+        data: Buffer.concat([discriminator('global:set_market'), terms]),
+      }));
+      profileAccount = await connection.getAccountInfo(profile, 'finalized');
+      if (!profileAccount || !approved(profileAccount.data)) fail('Market approval failed verification');
+    }
     markets.push({symbol: artist.symbol, name: artist.name, artist_authority: authority.publicKey.toBase58(), artist_profile: profile.toBase58(), token_mint: mint.toBase58()});
   }
-  const manifest = {version: 1, abi_version: 2, cluster: 'devnet', genesis_hash: GENESIS, program_id: program.toBase58(), platform_wallet: fee.toBase58(), markets};
+  const manifest = {version: 1, abi_version: 3, cluster: 'devnet', genesis_hash: GENESIS, program_id: program.toBase58(), markets};
   mkdirSync(resolve(state, 'public'), {recursive: true, mode: 0o700});
   writeFileSync(resolve(state, 'public/devnet-markets.json'), JSON.stringify(manifest, null, 2) + '\n', {mode: 0o600});
   console.log('Devnet accounts verified; public manifest generated. No keys are included.');

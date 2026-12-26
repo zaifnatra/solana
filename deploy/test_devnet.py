@@ -28,7 +28,7 @@ class DevnetWorkflowTests(unittest.TestCase):
         self.payer = "3" * 44
         self.fee = "4" * 44
         self.artist = "5" * 44
-        self.config = {"version": 1, "cluster": "devnet", "rpc_url": devnet.RPC, "genesis_hash": devnet.GENESIS, "payer_keypair": "deploy/devnet-state/keys/payer.json", "program_keypair": "deploy/devnet-state/keys/program.json", "fee_wallet_keypair": "deploy/devnet-state/keys/fee.json", "platform_wallet": self.fee, "artists": [{"symbol": "DEMO", "name": "Devnet artist", "keypair": "deploy/devnet-state/keys/artist.json"}]}
+        self.config = {"version": 1, "cluster": "devnet", "rpc_url": devnet.RPC, "genesis_hash": devnet.GENESIS, "payer_keypair": "deploy/devnet-state/keys/payer.json", "program_keypair": "deploy/devnet-state/keys/program.json", "fee_wallet_keypair": "deploy/devnet-state/keys/fee.json", "platform_wallet": self.fee, "startup_share_bps": 5000, "artists": [{"symbol": "DEMO", "name": "Devnet artist", "keypair": "deploy/devnet-state/keys/artist.json", "max_supply": 1000}]}
         self.config_path = self.root / "config.json"
         self.config_path.write_text(json.dumps(self.config))
         self.keys = self.state / "keys"
@@ -39,7 +39,7 @@ class DevnetWorkflowTests(unittest.TestCase):
             path.chmod(0o600)
         self.source = self.root / "engine/programs/sol_proj/src/lib.rs"
         self.source.parent.mkdir(parents=True)
-        self.original = 'declare_id!("' + "6" * 44 + '");\npub const PLATFORM_WALLET: Pubkey = pubkey!("' + "7" * 44 + '");\n'
+        self.original = 'declare_id!("' + "6" * 44 + '");\n'
         self.source.write_text(self.original)
         self.calls = []
         self.genesis = devnet.GENESIS
@@ -108,12 +108,11 @@ class DevnetWorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             devnet.keypath("deploy/devnet-state/keys/escape.json")
 
-    def test_prepare_copies_identity_and_fee_without_changing_source_or_deploying(self):
+    def test_prepare_copies_identity_without_changing_source_or_deploying(self):
         devnet.prepare(self.config)
         self.assertEqual(self.source.read_text(), self.original)
         rendered = (self.work / "programs/sol_proj/src/lib.rs").read_text()
         self.assertIn(self.program, rendered)
-        self.assertIn(self.fee, rendered)
         anchor = (self.work / "Anchor.toml").read_text()
         self.assertIn('[programs.devnet]', anchor)
         self.assertIn('cluster = "devnet"', anchor)
@@ -135,26 +134,45 @@ class DevnetWorkflowTests(unittest.TestCase):
         path.parent.mkdir()
         instructions = []
         for name, limit in [("buy_token_bounded", "max_total_lamports"), ("sell_token_bounded", "min_total_lamports")]:
-            instructions.append({"name": name, "args": [{"name": "amount", "type": "u64"}, {"name": limit, "type": "u64"}, {"name": "expires_at", "type": "i64"}], "accounts": [{"name": "platform_wallet", "address": self.fee}]})
+            instructions.append({"name": name, "args": [{"name": "amount", "type": "u64"}, {"name": limit, "type": "u64"}, {"name": "expires_at", "type": "i64"}], "accounts": [{"name": "config"}]})
+        instructions += [{"name": "initialize_config"}, {"name": "set_market"}]
         idl = {"address": self.program, "instructions": instructions}
         path.write_text(json.dumps(idl))
         return path, idl
 
-    def test_old_unbounded_abi_and_wrong_fee_cannot_deploy(self):
+    def test_old_abis_cannot_deploy(self):
         path, idl = self.make_artifacts()
         devnet.artifacts(self.config)
         idl["instructions"][0]["args"] = [{"name": "amount", "type": "u64"}]
         path.write_text(json.dumps(idl))
-        with self.assertRaisesRegex(ValueError, "ABI version 2"):
+        with self.assertRaisesRegex(ValueError, "ABI version 3"):
+            devnet.artifacts(self.config)
+        path, idl = self.idl_with_old_fee_account(path, idl)
+        with self.assertRaisesRegex(ValueError, "ABI version 3"):
             devnet.artifacts(self.config)
         self.assertFalse(any(args[:3] == ["solana", "program", "deploy"] for args in self.calls))
+
+    def idl_with_old_fee_account(self, path, idl):
+        idl["instructions"][0]["args"] = [{"name": "amount", "type": "u64"}, {"name": "max_total_lamports", "type": "u64"}, {"name": "expires_at", "type": "i64"}]
+        idl["instructions"][0]["accounts"] = [{"name": "platform_wallet"}]
+        path.write_text(json.dumps(idl))
+        return path, idl
+
+    def test_market_terms_are_checked_before_network_calls(self):
+        for change in [lambda c: c.update(startup_share_bps=10_001), lambda c: c.update(startup_share_bps=True), lambda c: c["artists"][0].update(max_supply=0), lambda c: c["artists"][0].update(max_supply=100_001)]:
+            config = copy.deepcopy(self.config)
+            change(config)
+            self.config_path.write_text(json.dumps(config))
+            with self.assertRaises(ValueError):
+                devnet.load_config(self.config_path)
+        self.assertEqual(self.calls, [])
 
     def test_old_instruction_names_are_rejected_even_with_new_argument_layout(self):
         path, idl = self.make_artifacts()
         idl["instructions"][0]["name"] = "buy_token"
         idl["instructions"][1]["name"] = "sell_token"
         path.write_text(json.dumps(idl))
-        with self.assertRaisesRegex(ValueError, "ABI version 2"):
+        with self.assertRaisesRegex(ValueError, "ABI version 3"):
             devnet.artifacts(self.config)
 
     def test_digit_first_symbol_is_rejected_before_network_calls(self):

@@ -7,9 +7,12 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, SYSVAR
 // Node 22 CJS interop misses some named exports (BN). Fall back to the default export.
 const { BN, Program, AnchorProvider, utils } = anchor.BN ? anchor : anchor.default;
 
-// Must match PLATFORM_WALLET in engine/programs/sol_proj/src/lib.rs.
-// Used only if the IDL does not carry the fixed address.
-const PLATFORM_WALLET = '7i4y4j4NwphNWJ92SGEEF1vToojQ9LLWGjccQawi56fm';
+// Public, throwaway key for the local validator only: run.sh makes it the program's
+// upgrade authority so that the staging setup can create the platform configuration.
+export const localAdmin = () => Keypair.fromSeed(new Uint8Array(32).fill(42));
+const UPGRADEABLE_LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
+export const STARTUP_SHARE_BPS = 5_000;
+export const MAX_SUPPLY = 100_000;
 
 export const keypairWallet = (kp) => ({
     publicKey: kp.publicKey,
@@ -30,10 +33,11 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
     const connection = new Connection(rpcUrl, 'confirmed');
     const provider = new AnchorProvider(connection, keypairWallet(operator), { commitment: 'confirmed' });
     const program = new Program(idl, provider);
-    const buyIx = idl.instructions.find((ix) => ix.name === 'buy_token_bounded');
-    const platform = new PublicKey(
-        buyIx.accounts.find((a) => a.name === 'platform_wallet').address ?? PLATFORM_WALLET,
-    );
+    const admin = localAdmin();
+    const guardian = Keypair.generate();
+    const feeWallet = Keypair.generate().publicKey;
+    const config = PublicKey.findProgramAddressSync([Buffer.from('config')], program.programId)[0];
+    const programData = PublicKey.findProgramAddressSync([program.programId.toBuffer()], UPGRADEABLE_LOADER)[0];
 
     const pdas = (artist) => ({
         profile: PublicKey.findProgramAddressSync([Buffer.from('artist'), artist.toBuffer()], program.programId)[0],
@@ -63,7 +67,7 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
                 const i = keys.findIndex((k) => k.equals(pk));
                 return i < 0 ? 0 : tx.meta.postBalances[i] - tx.meta.preBalances[i];
             };
-            return { ok: true, action, amount, sig, cu: tx.meta.computeUnitsConsumed, reserveDelta: delta(profile), feeDelta: delta(platform) };
+            return { ok: true, action, amount, sig, cu: tx.meta.computeUnitsConsumed, profileDelta: delta(profile) };
         } catch (e) {
             return { ok: false, action, amount, ...(sig ? { sig } : {}), error: e.error?.errorCode?.code ?? e.message };
         }
@@ -76,6 +80,43 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
                 .accountsPartial({ authority: artistKp.publicKey, artistProfile: profile, tokenMint: mint })
                 .signers([artistKp]).rpc();
         });
+
+    // Every privileged call takes its signer explicitly, so tests can pass a wrong one.
+    const call = (action, artist, builder, signer) =>
+        measure(action, 0, artist, () => builder.signers(signer ? [signer] : []).rpc());
+    const marketOf = (artist) => pdas(artist).profile;
+
+    const setMarket = (artist, { enabled = true, maxSupply = MAX_SUPPLY, signer = admin } = {}) =>
+        call('setMarket', artist, program.methods.setMarket(enabled, new BN(maxSupply))
+            .accountsPartial({ admin: signer.publicKey, config, artistProfile: marketOf(artist) }), signer);
+    const setBuysPaused = (paused, signer = admin) =>
+        call('setBuysPaused', admin.publicKey, program.methods.setBuysPaused(paused)
+            .accountsPartial({ authority: signer.publicKey, config }), signer);
+    const updateConfig = ({ share = STARTUP_SHARE_BPS, wallet = feeWallet, signer = admin } = {}) =>
+        call('updateConfig', admin.publicKey, program.methods.updateConfig(guardian.publicKey, wallet, share)
+            .accountsPartial({ admin: signer.publicKey, config }), signer);
+    const proposeAdmin = (next, signer = admin) =>
+        call('proposeAdmin', admin.publicKey, program.methods.proposeAdmin(next)
+            .accountsPartial({ admin: signer.publicKey, config }), signer);
+    const acceptAdmin = (signer) =>
+        call('acceptAdmin', admin.publicKey, program.methods.acceptAdmin()
+            .accountsPartial({ pendingAdmin: signer.publicKey, config }), signer);
+    const initializeConfig = (signer = admin) =>
+        call('initializeConfig', admin.publicKey, program.methods
+            .initializeConfig(signer.publicKey, guardian.publicKey, feeWallet, STARTUP_SHARE_BPS)
+            .accountsPartial({ upgradeAuthority: signer.publicKey, config, program: program.programId, programData }), signer);
+    const setController = (artist, controller, signer) =>
+        call('setController', artist, program.methods.setController(controller)
+            .accountsPartial({ authority: signer.publicKey, config, artistProfile: marketOf(artist) }), signer);
+    const setPayoutWallet = (artist, wallet, signer) =>
+        call('setPayoutWallet', artist, program.methods.setPayoutWallet(wallet)
+            .accountsPartial({ controller: signer.publicKey, artistProfile: marketOf(artist) }), signer);
+    const claimStartupFees = (artist, wallet, signer) =>
+        call('claimStartupFees', artist, program.methods.claimStartupFees()
+            .accountsPartial({ controller: signer.publicKey, artistProfile: marketOf(artist), payoutWallet: wallet }), signer);
+    const collectPlatformFees = (artist, wallet = feeWallet) =>
+        call('collectPlatformFees', artist, program.methods.collectPlatformFees()
+            .accountsPartial({ config, artistProfile: marketOf(artist), feeWallet: wallet }));
 
     async function chainTime() {
         const clock = await connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY);
@@ -111,7 +152,7 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
                 artistProfile: profile,
                 tokenMint: mint,
                 userTokenAccount: utils.token.associatedAddress({ mint, owner: userKp.publicKey }),
-                platformWallet: platform,
+                config,
                 ...options.accounts,
             };
             const limit = options.quote ?? await quote(action, artist, amount);
@@ -128,18 +169,23 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
         return bal ? Number(bal.value.amount) : 0;
     }
 
-    // reserveExcess = lamports above the rent minimum. It must equal what selling
+    // reserveExcess = lamports above rent and unpaid fees. It must equal what selling
     // every outstanding token would refund, and be 0 when supply is 0.
     async function state(artist) {
         const { profile } = pdas(artist);
-        const [account, info, platformLamports] = await Promise.all([
-            program.account.artistProfile.fetchNullable(profile),
-            connection.getAccountInfo(profile),
-            connection.getBalance(platform),
-        ]);
-        if (!account) return null;
+        const info = await connection.getAccountInfo(profile);
+        if (!info) return null;
+        const account = program.coder.accounts.decode('artistProfile', info.data);
         const rentMin = await connection.getMinimumBalanceForRentExemption(info.data.length);
-        return { supply: account.tokenSupply.toNumber(), reserveExcess: info.lamports - rentMin, platformLamports };
+        const platformFees = account.platformFees.toNumber();
+        const startupFees = account.startupFees.toNumber();
+        const supply = account.tokenSupply.toNumber();
+        return {
+            supply, platformFees, startupFees,
+            reserveExcess: info.lamports - rentMin - platformFees - startupFees,
+            reserveOwed: Number(500_000n * BigInt(supply) ** 2n),
+            controller: account.controller, payoutWallet: account.payoutWallet,
+        };
     }
 
     async function programDeployed() {
@@ -148,22 +194,31 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
     }
 
     return {
-        connection, program, operator, platform, pdas, fund, register, programDeployed,
+        connection, program, operator, admin, guardian, feeWallet, config, programData, pdas, fund, register,
+        programDeployed, initializeConfig, updateConfig, proposeAdmin, acceptAdmin, setBuysPaused, setMarket,
+        setController, setPayoutWallet, claimStartupFees, collectPlatformFees,
         buy: trade('buy'), sell: trade('sell'), quote, chainTime, holdings, state,
     };
 }
 
 /**
- * Funds the operator, and tops up the platform wallet to the rent minimum.
- * A system account below the rent minimum cannot receive the small fee transfers.
+ * Funds the operator and the local admin, and creates the platform configuration.
+ * A later session on the same validator points the fee wallet at its own.
  */
 export async function prepare(s) {
     await s.fund(s.operator.publicKey, 10);
-    const [balance, rentMin] = await Promise.all([
-        s.connection.getBalance(s.platform),
-        s.connection.getMinimumBalanceForRentExemption(0),
-    ]);
-    if (balance < rentMin) await s.fund(s.platform, 1);
+    await s.fund(s.admin.publicKey, 10);
+    const exists = await s.connection.getAccountInfo(s.config);
+    const result = await (exists ? s.updateConfig() : s.initializeConfig());
+    if (!result.ok) throw new Error(`Platform configuration failed: ${result.error}`);
+}
+
+/** Registers a startup and opens its market. */
+export async function launch(s, artist, options) {
+    const registered = await s.register(artist);
+    if (!registered.ok) return registered;
+    const opened = await s.setMarket(artist.publicKey, options);
+    return opened.ok ? registered : opened;
 }
 
 // Small seeded PRNG, so two runs with the same seed make the same trades.
@@ -183,7 +238,8 @@ const stats = (rows) => {
 
 /**
  * Registers a new artist, makes `trades` random buys and sells, then every
- * buyer sells everything. Pass = no failed trade, supply 0, reserve back to rent minimum.
+ * buyer sells everything and both fee shares are withdrawn. Pass = no failed trade, the
+ * reserve exact after every trade, supply 0, and the market back to its rent minimum.
  */
 export async function runScenario(s, { trades = 50, buyers = 3, maxAmount = 20, seed = 1, onStep = () => {} } = {}) {
     const rand = rng(seed);
@@ -194,7 +250,12 @@ export async function runScenario(s, { trades = 50, buyers = 3, maxAmount = 20, 
 
     const log = [];
     const step = (row) => { log.push(row); onStep(row, log); };
-    step(await s.register(artist));
+    step(await launch(s, artist));
+    let reserveAlwaysExact = true;
+    const checkReserve = async () => {
+        const now = await s.state(artist.publicKey);
+        if (now.reserveExcess !== now.reserveOwed) reserveAlwaysExact = false;
+    };
     const held = users.map(() => 0);
 
     for (let i = 0; i < trades; i++) {
@@ -204,22 +265,29 @@ export async function runScenario(s, { trades = 50, buyers = 3, maxAmount = 20, 
         const row = await s[sell ? 'sell' : 'buy'](users[u], artist.publicKey, amount);
         if (row.ok) held[u] += sell ? -amount : amount;
         step(row);
+        await checkReserve();
     }
     for (const [u, kp] of users.entries()) {
         while (held[u] > 0) {
             const amount = Math.min(held[u], 10_000);
             const row = await s.sell(kp, artist.publicKey, amount);
             step(row);
+            await checkReserve();
             if (!row.ok) break;
             held[u] -= amount;
         }
     }
 
+    const earned = await s.state(artist.publicKey);
+    step(await s.collectPlatformFees(artist.publicKey));
+    step(await s.claimStartupFees(artist.publicKey, artist.publicKey, artist));
     const end = await s.state(artist.publicKey);
     const checks = {
         noFailedTrades: log.every((r) => r.ok),
+        reserveAlwaysExact,
         supplyIsZero: end?.supply === 0,
         reserveDrained: end?.reserveExcess === 0,
+        feesPaidOut: earned.platformFees > 0 && earned.startupFees > 0 && end.platformFees === 0 && end.startupFees === 0,
     };
     return {
         seed, trades, buyers, maxAmount,
@@ -228,7 +296,8 @@ export async function runScenario(s, { trades = 50, buyers = 3, maxAmount = 20, 
         register: stats(log.filter((r) => r.action === 'register')),
         buy: stats(log.filter((r) => r.action === 'buy')),
         sell: stats(log.filter((r) => r.action === 'sell')),
-        feesCollected: log.reduce((sum, r) => sum + (r.feeDelta ?? 0), 0),
+        platformFees: earned.platformFees,
+        startupFees: earned.startupFees,
         errors: log.filter((r) => !r.ok).map((r) => `${r.action} ${r.amount}: ${r.error}`),
     };
 }
