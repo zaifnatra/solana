@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summarize, verify, workload } from './market-burst.mjs';
+import { summarize, verify, verifyChain, workload, worstTotal } from './market-burst.mjs';
 import { accrue, checkInstruction, feeMode } from './market-client.mjs';
 
-const filled = { err: null, ms: 10 };
+const filled = { err: null, ms: 10, cu: 100 };
 const stale = { err: { InstructionError: [0, { Custom: 6001 }] }, ms: 100 };
 
 test('reject empty, single-trader, excessive and malformed runs', () => {
@@ -27,11 +27,12 @@ test('only the expected instruction and error count as stale quotes', () => {
 
 test('nearest ranks use fills only and throughput uses total burst time', () => {
     const stats = summarize([
-        { elapsedMs: 200, rows: [stale, { err: null, ms: 20 }] },
+        { elapsedMs: 200, rows: [stale, { err: null, ms: 20, cu: 120 }] },
         { elapsedMs: 300, rows: [filled, stale] },
     ]);
     assert.deepEqual(stats, {
         attempted: 4, filled: 2, priceRejected: 2, burstSeconds: 0.5, fillsPerActiveSecond: 4,
+        fillComputeUnits: { min: 100, max: 120 },
         fillConfirmationMs: { p50: 10, p95: 20, p99: 20, max: 20 },
     });
 });
@@ -68,4 +69,22 @@ test('reject changed client bytes, account order, permissions or program before 
         { keys: [{ ...keys[0], isSigner: true }, keys[1]] },
         { keys: [keys[0], { ...keys[1], isWritable: false }] },
     ]) assert.throws(() => checkInstruction({ ...ix, ...change }, ix));
+});
+
+test('the tolerant limit is the price after every competing order', () => {
+    // Supply 10, four buyers: the last one moves 13 to 14. Four sellers: the last moves 7 to 6.
+    assert.equal(worstTotal('buy', 10, 4), 13_500_000n + 675_000n);
+    assert.equal(worstTotal('sell', 10, 4), 6_500_000n - 325_000n);
+    assert.equal(worstTotal('buy', 0, 1), 525_000n);
+    assert.equal(worstTotal('sell', 1, 1), 475_000n);
+});
+
+test('same-market fills must each take a separate consecutive price', () => {
+    const fill = (isBuy, supplyBefore) => ({ isBuy, supplyBefore, supplyAfter: supplyBefore + (isBuy ? 1 : -1) });
+    verifyChain([fill(true, 11), fill(true, 10), fill(true, 12)], 10);
+    verifyChain([fill(false, 9), fill(false, 10)], 10);
+    assert.throws(() => verifyChain([fill(true, 10), fill(true, 10)], 10));
+    assert.throws(() => verifyChain([fill(true, 10), fill(true, 12)], 10));
+    assert.throws(() => verifyChain([fill(true, 11)], 10));
+    assert.throws(() => verifyChain([{ ...fill(true, 10), supplyAfter: 12 }], 10));
 });

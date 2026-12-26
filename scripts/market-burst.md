@@ -12,11 +12,17 @@ bash scripts/market-burst.sh 5 4
 ```
 
 The two arguments are rounds (1–20) and independent traders (2–8). Each round
-sends one buy burst and one sell burst in each scenario. The first scenario
-gives all traders the same exact quote for one market. Exactly one fill is
-valid per burst. The others must fail at instruction zero with the program's
-price-limit error. In the second scenario each trader has a separate market
-and every order must fill. All traders pay their own network fees.
+sends one buy burst and one sell burst in each scenario. All traders pay
+their own network fees.
+
+| Scenario | Signed price limit | Required result |
+| --- | --- | --- |
+| `sameMarket` | The exact quote, shared by every trader | One fill per burst; the rest fail at instruction zero with the price-limit error |
+| `sameMarketTolerant` | The price after every competing order | Every order fills, each at its own consecutive price and within its limit |
+| `distinctMarkets` | The exact quote, one market per trader | Every order fills |
+
+Settled amounts come from each trade's on-chain event and are checked against
+the signed limit, the curve reserve and every balance.
 
 The IDL selects either direct payment to a shared fee wallet or per-market
 accrual. For accrued fees, the runner opens each market, checks both fee
@@ -40,7 +46,8 @@ The runner supplies the newly generated IDL to the client's parity tests.
 It reads the local markets through the client's decoder and compares each
 client quote, instruction data, program ID and ordered account permissions
 against Anchor. Only matching instructions from the client are signed and
-sent. The application network guard, wallet dialog, priority fee policy,
+sent. The client signs exact quotes, so Anchor builds the orders in
+`sameMarketTolerant`. The application network guard, wallet dialog, priority fee policy,
 submission retries and production service are outside this check.
 
 ## Reading results
@@ -49,6 +56,8 @@ A successful run exits zero and writes a JSON report to stdout. Check
 `client`, `mode` and `programSha256` before comparing runs. Latency covers
 pre-signed dispatch through confirmed status for fills only. Throughput divides
 fills by elapsed burst time, excluding setup, quoting, signing, state checks
-and liquidation. Nearest-rank p99 can be the slowest observation in small
+and liquidation. `fillComputeUnits` is the program's use per fill, without a
+compute budget instruction. Buys vary by 1,500 units for each step of the
+search for the trader's token account address. Nearest-rank p99 can be the slowest observation in small
 samples. These measurements describe local bursts and cannot predict
 sustained production capacity or finalized latency.

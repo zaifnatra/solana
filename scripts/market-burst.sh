@@ -33,7 +33,7 @@ if [[ -n ${MTL_WEB_DIR:-} ]]; then
     (cd "$MTL_WEB_DIR" && CI=true node --test tests/devnet-idl.test.mjs) >&2
 fi
 check_port
-ledger=$(mktemp -d)
+ledger=$(mktemp -d "${TMPDIR:-/tmp}/market-burst.XXXXXX")
 solana-test-validator --quiet --bind-address 127.0.0.1 --ledger "$ledger" \
     "${load[@]}" >"$ledger/output.log" 2>&1 &
 validator=$!
