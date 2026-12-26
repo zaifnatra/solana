@@ -16,9 +16,26 @@ check_port
 (cd engine && anchor build) >&2
 check_port
 program=$(node -p "require('./engine/target/idl/sol_proj.json').address")
+mode=$(node --input-type=module -e '
+    import { feeMode } from "./scripts/market-client.mjs";
+    import { readFileSync } from "node:fs";
+    console.log(feeMode(JSON.parse(readFileSync("engine/target/idl/sol_proj.json"))));
+')
+so=engine/target/deploy/sol_proj.so
+load=(--bpf-program "$program" "$so")
+if [[ $mode == accrued ]]; then
+    admin=$(node --input-type=module -e 'import { localAdmin } from "./staging/src/engine.js"; console.log(localAdmin().publicKey.toBase58())')
+    load=(--upgradeable-program "$program" "$so" "$admin")
+fi
+if [[ -n ${MTL_WEB_DIR:-} ]]; then
+    [[ $mode == accrued ]] || { echo "External client requires ABI 3" >&2; exit 2; }
+    export MTL_ENGINE_IDL="$PWD/engine/target/idl/sol_proj.json"
+    (cd "$MTL_WEB_DIR" && CI=true node --test tests/devnet-idl.test.mjs) >&2
+fi
+check_port
 ledger=$(mktemp -d)
 solana-test-validator --quiet --bind-address 127.0.0.1 --ledger "$ledger" \
-    --bpf-program "$program" engine/target/deploy/sol_proj.so >"$ledger/output.log" 2>&1 &
+    "${load[@]}" >"$ledger/output.log" 2>&1 &
 validator=$!
 cleanup() {
     kill "$validator" 2>/dev/null || true
