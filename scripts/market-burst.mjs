@@ -1,0 +1,147 @@
+// Localnet only. Run via bash scripts/market-burst.sh [rounds] [width].
+// Measures pre-signed dispatch through confirmed status. Excludes quoting,
+// signing, warm-up and reconciliation. All markets share the platform wallet.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+export function workload([rounds = '5', width = '4', ...extra]) {
+    assert(!extra.length && /^[1-9]\d*$/.test(rounds) && Number(rounds) <= 20 &&
+        /^[1-9]\d*$/.test(width) && Number(width) >= 2 && Number(width) <= 8,
+    'Usage: bash scripts/market-burst.sh [rounds 1-20] [width 2-8]');
+    return { rounds: Number(rounds), width: Number(width) };
+}
+
+export function verify(rows, shared, limitCode) {
+    assert(Number.isInteger(limitCode));
+    for (const { err } of rows) {
+        if (err !== null) assert.deepEqual(err, { InstructionError: [0, { Custom: limitCode }] });
+    }
+    assert.equal(rows.filter(r => r.err === null).length, shared ? 1 : rows.length);
+}
+
+export function summarize(bursts) {
+    const rows = bursts.flatMap(b => b.rows);
+    const seconds = bursts.reduce((sum, b) => sum + b.elapsedMs, 0) / 1000;
+    const times = rows.filter(r => r.err === null).map(r => r.ms).sort((a, b) => a - b);
+    const rank = p => times[Math.ceil(times.length * p) - 1];
+    return {
+        attempted: rows.length, filled: times.length, priceRejected: rows.length - times.length,
+        burstSeconds: seconds, fillsPerActiveSecond: times.length / seconds,
+        fillConfirmationMs: { p50: rank(.5), p95: rank(.95), p99: rank(.99), max: times.at(-1) },
+    };
+}
+
+async function main({ rounds, width }) {
+    const require = createRequire(new URL('../staging/package.json', import.meta.url));
+    const { Keypair } = require('@solana/web3.js');
+    const { BN, utils } = require('@coral-xyz/anchor');
+    const { createStaging, prepare } = await import('../staging/src/engine.js');
+    const idl = JSON.parse(readFileSync(new URL('../engine/target/idl/sol_proj.json', import.meta.url)));
+    const binary = readFileSync(new URL('../engine/target/deploy/sol_proj.so', import.meta.url));
+    const programSha256 = createHash('sha256').update(binary).digest('hex');
+    const s = createStaging({ idl, rpcUrl: 'http://127.0.0.1:8899' });
+    const { connection, program, platform } = s;
+    const limitCode = idl.errors.find(e => e.name === 'PriceLimitExceeded').code;
+    await prepare(s);
+    const traders = Array.from({ length: width }, () => Keypair.generate());
+    for (const trader of traders) await s.fund(trader.publicKey, 100);
+
+    async function benchmark(shared) {
+        const markets = [];
+        for (let i = 0; i < (shared ? 1 : width); i++) {
+            const artist = Keypair.generate();
+            await s.fund(artist.publicKey, 1);
+            const registration = await s.register(artist);
+            assert(registration.ok, registration.error);
+            markets.push({ artist: artist.publicKey, ...s.pdas(artist.publicKey) });
+        }
+        // Even a trader who loses every buy can sell in every round.
+        const orders = traders.map((trader, i) => {
+            const market = markets[shared ? 0 : i];
+            const ata = utils.token.associatedAddress({ mint: market.mint, owner: trader.publicKey });
+            return { trader, market, ata, held: rounds + 1 };
+        });
+        for (const o of orders) {
+            const warm = await s.buy(o.trader, o.market.artist, o.held);
+            assert(warm.ok, warm.error);
+            o.balance = await connection.getBalance(o.trader.publicKey);
+        }
+        let fees = await connection.getBalance(platform);
+        async function reconcile() {
+            for (const market of markets) {
+                const supply = orders.filter(o => o.market === market).reduce((n, o) => n + o.held, 0);
+                const state = await s.state(market.artist);
+                assert.equal(state.supply, supply);
+                assert.equal(state.reserveExcess, 500_000 * supply ** 2);
+                assert.equal(state.platformLamports, fees);
+                assert.equal((await connection.getTokenSupply(market.mint)).value.amount, String(supply));
+            }
+            for (const o of orders) {
+                assert.equal((await connection.getTokenAccountBalance(o.ata)).value.amount, String(o.held));
+                assert.equal(await connection.getBalance(o.trader.publicKey), o.balance);
+            }
+        }
+        await reconcile();
+        const samples = { buy: [], sell: [] };
+        for (let round = 0; round < rounds; round++) {
+            for (const side of ['buy', 'sell']) {
+                const quotes = await Promise.all(markets.map(m => s.quote(side, m.artist, 1)));
+                const block = await connection.getLatestBlockhash();
+                const wires = await Promise.all(orders.map(async ({ trader, market, ata }, i) => {
+                    const q = quotes[shared ? 0 : i];
+                    const args = [new BN(1), new BN(q.totalLamports), new BN(q.expiresAt)];
+                    const buy = side === 'buy';
+                    const method = buy ? program.methods.buyTokenBounded(...args) : program.methods.sellTokenBounded(...args);
+                    const tx = await method.accountsPartial({
+                        [buy ? 'buyer' : 'seller']: trader.publicKey, artistProfile: market.profile,
+                        tokenMint: market.mint, userTokenAccount: ata, platformWallet: platform,
+                    }).transaction();
+                    tx.feePayer = trader.publicKey;
+                    tx.recentBlockhash = block.blockhash;
+                    tx.sign(trader);
+                    const { value: fee } = await connection.getFeeForMessage(tx.compileMessage());
+                    assert(Number.isSafeInteger(fee), 'Missing network fee');
+                    return { wire: tx.serialize(), fee };
+                }));
+                const start = performance.now();
+                const rows = await Promise.all(wires.map(async ({ wire }) => {
+                    const signature = await connection.sendRawTransaction(wire, { skipPreflight: true });
+                    const { value } = await connection.confirmTransaction({ ...block, signature }, 'confirmed');
+                    return { err: value.err, ms: performance.now() - start };
+                }));
+                samples[side].push({ rows, elapsedMs: performance.now() - start });
+                verify(rows, shared, limitCode);
+                rows.forEach(({ err }, i) => {
+                    orders[i].balance -= wires[i].fee;
+                    if (err !== null) return;
+                    const quote = quotes[shared ? 0 : i];
+                    orders[i].balance += (side === 'buy' ? -1 : 1) * Number(quote.totalLamports);
+                    orders[i].held += side === 'buy' ? 1 : -1;
+                    fees += Number(quote.feeLamports);
+                });
+                await reconcile();
+            }
+        }
+        for (const o of orders) {
+            const quote = await s.quote('sell', o.market.artist, o.held);
+            const close = await s.sell(o.trader, o.market.artist, o.held, { quote });
+            assert(close.ok, close.error);
+            // The staging operator pays the network fee for liquidation.
+            o.balance += Number(quote.totalLamports);
+            fees += Number(quote.feeLamports);
+            o.held = 0;
+        }
+        await reconcile();
+        return { buy: summarize(samples.buy), sell: summarize(samples.sell) };
+    }
+    const sameMarket = await benchmark(true);
+    const distinctMarkets = await benchmark(false);
+    console.log(JSON.stringify({ localnet: true, programSha256, rounds, width, sameMarket, distinctMarkets }, null, 2));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    await main(workload(process.argv.slice(2)));
+}
