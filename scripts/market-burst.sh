@@ -4,7 +4,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rpc=http://127.0.0.1:8899
-node --input-type=module -e 'import { workload } from "./scripts/market-burst.mjs"; workload(process.argv.slice(1))' -- "$@"
+scenario=scripts/market-burst.mjs
+if [[ ${1:-} == --launch ]]; then
+    [[ $# == 1 ]] || { echo "Usage: bash scripts/market-burst.sh --launch" >&2; exit 2; }
+    scenario=scripts/market-launch.mjs
+    shift
+else
+    node --input-type=module -e 'import { workload } from "./scripts/market-burst.mjs"; workload(process.argv.slice(1))' -- "$@"
+fi
 check_port() {
     if nc -z 127.0.0.1 8899; then
         echo "Port 8899 is already occupied" >&2
@@ -46,7 +53,7 @@ trap cleanup EXIT
 for _ in {1..60}; do
     if ! kill -0 "$validator" 2>/dev/null; then break; fi
     if curl -s --max-time 1 "$rpc" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' | grep -q '"ok"'; then
-        node scripts/market-burst.mjs "$@"
+        node "$scenario" "$@"
         exit 0
     fi
     sleep 0.5
