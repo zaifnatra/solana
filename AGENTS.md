@@ -46,6 +46,20 @@ Run commands in the specified directory; there is no root npm or Cargo workspace
 - Docs, root: `python3 scripts/check-docs.py`.
 - Devnet tooling, root: `python3 -m unittest discover -s deploy -p 'test_*.py'`.
 
+## Verifying a change
+
+All changes must be verified by [Lean](https://lean-lang.org/) and by a different model
+when possible.
+
+- **Lean.** State what the change guarantees as Lean 4 theorems, prove them without
+  `sorry`, and commit the proofs with the change. Lean suits the integer math: the curve,
+  fees, limits and solvency. If a proof is about a Lean copy of Rust code, add a test
+  that the copy and the Rust agree.
+- **A different model.** Before the PR is marked ready, a model other than the one that
+  wrote the change reviews it. Fix or answer what it finds.
+- The PR says what each check covered and which model reviewed the change, or why a
+  check was not possible.
+
 ## Constraints and pitfalls
 
 - **`engine/programs/sol_proj/src/curve.rs` is shared.** The private service compiles
