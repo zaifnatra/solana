@@ -1,16 +1,27 @@
 {
   "rpc_reachable": true,
+  "commitment": "finalized",
+  "slot": "310000050",
   "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "program_id": "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU",
   "program_executable": true,
+  "program_binary_sha256": "0d5cd43afc6dc4cd340569710143950f5bebb03b066bac35dd2b0bc63cc9158c",
   "upgrade_authority": "22222222222222222222222222222222222222222222",
   "idl_sha256": "c807636e78bff8ef31317fe5e8602a46371e7429f6ffb8ac1b498330a4ceaa6e",
   "config": {
-    "address": "77777777777777777777777777777777777777777777",
+    "owner": "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU",
+    "address": "Az9yASPABPHmiYjJKvQVL3eztj2wwMCkAGKR7uVxDtEk",
     "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
     "admin": "33333333333333333333333333333333333333333333",
     "approver": "44444444444444444444444444444444444444444444",
     "enroller": "55555555555555555555555555555555555555555555",
-    "pending_admin": null
+    "pending_admin": "11111111111111111111111111111111"
+  },
+  "season": {
+    "owner": "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU",
+    "address": "9GV8TDQzzNfM76rBCfFwkbs1qeMRMHaTkvwtQ2u7f9gd",
+    "season_id": "1",
+    "enrollment_paused": true,
+    "buys_paused": true
   }
 }

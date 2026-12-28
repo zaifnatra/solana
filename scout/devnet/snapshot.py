@@ -390,6 +390,67 @@ def build_canonical_body(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_ALLOWED_SNAPSHOT_KEYS = frozenset(
+    {
+        "schemaVersion",
+        "cluster",
+        "genesisHash",
+        "slot",
+        "programId",
+        "idlSha256",
+        "season",
+        "markets",
+        "players",
+        "positions",
+        "conservation",
+        "snapshotSha256",
+    }
+)
+_ALLOWED_SEASON_KEYS = frozenset(
+    {
+        "seasonId",
+        "address",
+        "buysPaused",
+        "players",
+        "available",
+        "reserve",
+        "feeSink",
+        "totalGrants",
+    }
+)
+_ALLOWED_MARKET_KEYS = frozenset(
+    {"startupId", "address", "supply", "reserve", "fees", "maxSupply", "active"}
+)
+_ALLOWED_PLAYER_KEYS = frozenset({"signer", "address", "balance", "sequence"})
+_ALLOWED_POSITION_KEYS = frozenset({"market", "player", "address", "quantity"})
+
+
+def _check_no_unknown_snapshot_keys(snapshot: dict[str, Any], errors: list[str]) -> None:
+    extra_top = sorted(set(snapshot.keys()) - _ALLOWED_SNAPSHOT_KEYS)
+    if extra_top:
+        errors.append(f"Unexpected snapshot top-level fields: {', '.join(extra_top)}")
+    season = snapshot.get("season")
+    if isinstance(season, dict):
+        extra_season = sorted(set(season.keys()) - _ALLOWED_SEASON_KEYS)
+        if extra_season:
+            errors.append(f"Unexpected snapshot season fields: {', '.join(extra_season)}")
+    for idx, m in enumerate(snapshot.get("markets") or []):
+        if isinstance(m, dict):
+            extra_m = sorted(set(m.keys()) - _ALLOWED_MARKET_KEYS)
+            if extra_m:
+                errors.append(f"Unexpected market[{idx}] fields: {', '.join(extra_m)}")
+    for idx, p in enumerate(snapshot.get("players") or []):
+        if isinstance(p, dict):
+            extra_p = sorted(set(p.keys()) - _ALLOWED_PLAYER_KEYS)
+            if extra_p:
+                errors.append(f"Unexpected player[{idx}] fields: {', '.join(extra_p)}")
+    for idx, pos in enumerate(snapshot.get("positions") or []):
+        if isinstance(pos, dict):
+            extra_pos = sorted(set(pos.keys()) - _ALLOWED_POSITION_KEYS)
+            if extra_pos:
+                errors.append(f"Unexpected position[{idx}] fields: {', '.join(extra_pos)}")
+
+
 def canonicalize_snapshot(
     raw: dict[str, Any], *, initial_grant: int = INITIAL_GRANT
 ) -> dict[str, Any]:
@@ -412,6 +473,8 @@ def validate_snapshot(
     errors: list[str] = []
     if not isinstance(snapshot, dict):
         return {"ok": False, "errors": ["Snapshot must be a JSON object"]}
+
+    _check_no_unknown_snapshot_keys(snapshot, errors)
 
     if snapshot.get("schemaVersion") != SNAPSHOT_SCHEMA_VERSION or isinstance(
         snapshot.get("schemaVersion"), bool

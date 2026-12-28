@@ -48,10 +48,11 @@ python3 -m scout.devnet.cli rehearse-reset \
   --next-snapshot scout/devnet/fixtures/season-2-fresh-snapshot.v1.json \
   --reason scheduled_rollover
 
-# 6. Verify rollback freeze posture
+# 6. Verify finalized on-chain rollback freeze posture
 python3 -m scout.devnet.cli check-rollback \
   --manifest scout/devnet/fixtures/season-1-manifest.v1.json \
-  --snapshot scout/devnet/fixtures/season-1-snapshot.v1.json
+  --snapshot scout/devnet/fixtures/season-1-snapshot.v1.json \
+  --observed scout/devnet/fixtures/season-1-observed.v1.json
 ```
 
 When an owned local validator is running on loopback (`http://127.0.0.1:<port>`), `check-local-rpc` performs a read-only `getGenesisHash` check against a localnet manifest and refuses any non-loopback URL.
@@ -59,6 +60,7 @@ When an owned local validator is running on loopback (`http://127.0.0.1:<port>`)
 ## Files
 
 - `constants.py` — pinned protocol constants, cluster/genesis allow/deny lists, and required v1 ABI surface.
+- `pda.py` — pure-Python canonical 32-byte Base58 decoder/encoder and Solana ed25519 PDA derivation (`config-v1`, `season-v1`).
 - `manifest.py` — offline manifest, IDL/ABI, authority separation, and observed-state validators.
 - `snapshot.py` — strict Snapshot Schema v1 canonicalizer, integer curve conservation checker, and manifest binder matching `scout/validator/src/snapshot.js`.
 - `rehearsal.py` — incident triage (`rpc_outage`, `missing_account`, `genesis_changed`, `forbidden_genesis`), immutable archive proof generation/verification, season reset rehearsal, and rollback posture check.

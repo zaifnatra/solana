@@ -8,18 +8,38 @@ from typing import Any
 
 from .constants import (
     ARCHIVE_SCHEMA_VERSION,
+    CANONICAL_U64_RE,
     FORBIDDEN_GENESIS_HASHES,
     FROZEN_IDL_SHA256_V1,
+    FROZEN_PROGRAM_ID_V1,
     INITIAL_GRANT,
+    INITIAL_PLAYER_SEQUENCE,
 )
 from .manifest import (
     compute_manifest_sha256,
     validate_manifest,
     verify_observed_cluster_state,
 )
+from .pda import is_valid_32_byte_base58
 from .snapshot import validate_snapshot, validate_snapshot_against_manifest
 
 VALID_RESET_REASONS = frozenset({"scheduled_rollover", "cluster_genesis_reset"})
+VALID_ARCHIVE_STATUSES = frozenset(
+    {"archived_evidence", "archived_unplanned_reset_evidence"}
+)
+
+TRACKED_TRANSITION_FIELDS = (
+    ("program_id",),
+    ("idl_sha256",),
+    ("binary_sha256",),
+    ("genesis_hash",),
+    ("authorities", "upgrade_authority"),
+    ("authorities", "admin"),
+    ("authorities", "approver"),
+    ("authorities", "enroller"),
+    ("authorities", "fee_sponsor"),
+    ("authorities", "pending_admin"),
+)
 
 
 def _canonical_sha256(payload: dict[str, Any]) -> str:
@@ -27,16 +47,44 @@ def _canonical_sha256(payload: dict[str, Any]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _nested_get(obj: dict[str, Any], path: tuple[str, ...]) -> Any:
+    cur: Any = obj
+    for key in path:
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(key)
+    return cur
+
+
+def diff_season_manifests(
+    prev_manifest: dict[str, Any], next_manifest: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """Return a deterministic map of program/IDL/binary/genesis/authority changes between seasons."""
+    changes: dict[str, dict[str, Any]] = {}
+    for path in TRACKED_TRANSITION_FIELDS:
+        old_val = _nested_get(prev_manifest, path)
+        new_val = _nested_get(next_manifest, path)
+        if old_val != new_val:
+            changes[".".join(path)] = {"from": old_val, "to": new_val}
+    return changes
+
+
 def classify_incident(
     manifest: dict[str, Any],
     observed: dict[str, Any],
     *,
     allow_localnet: bool = False,
+    operator_confirmed_genesis: str | None = None,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
+    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
 ) -> dict[str, Any]:
     """Classify an observed cluster/account condition without ever permitting automatic reminting.
 
-    Missing accounts or RPC outages trigger investigation and freeze, never a reset or remint.
-    Mainnet or unsupported genesis hashes fail closed immediately.
+    - Missing accounts or RPC outages trigger freeze + investigation, never a reset or remint.
+    - Non-32-byte / malformed genesis strings fail closed (`invalid_genesis`).
+    - Mainnet or testnet genesis hashes fail closed immediately (`forbidden_genesis`).
+    - A single observation of a valid distinct genesis hash does NOT confirm a reset;
+      it requires explicit `operator_confirmed_genesis` matching the observed 32-byte hash.
     """
     if not isinstance(observed, dict):
         return {
@@ -44,6 +92,7 @@ def classify_incident(
             "action": "abort_fail_closed",
             "auto_remint_allowed": False,
             "reset_confirmed": False,
+            "operator_approval_required": True,
             "reasons": ["Observed state must be a JSON object"],
         }
 
@@ -53,32 +102,65 @@ def classify_incident(
             "action": "freeze_and_investigate",
             "auto_remint_allowed": False,
             "reset_confirmed": False,
+            "operator_approval_required": True,
             "reasons": [
                 "RPC is unreachable; freeze new activity, preserve pending signatures, and investigate"
             ],
         }
 
     obs_genesis = observed.get("genesis_hash")
-    if obs_genesis in FORBIDDEN_GENESIS_HASHES:
-        return {
-            "classification": "forbidden_genesis",
-            "action": "abort_fail_closed",
-            "auto_remint_allowed": False,
-            "reset_confirmed": False,
-            "reasons": [f"Forbidden mainnet/testnet genesis_hash detected: {obs_genesis}"],
-        }
+    if obs_genesis is not None:
+        if not is_valid_32_byte_base58(obs_genesis):
+            return {
+                "classification": "invalid_genesis",
+                "action": "abort_fail_closed",
+                "auto_remint_allowed": False,
+                "reset_confirmed": False,
+                "operator_approval_required": True,
+                "reasons": [
+                    f"Observed genesis_hash is not a valid canonical 32-byte base58 hash: {obs_genesis!r}"
+                ],
+            }
 
-    if obs_genesis is not None and obs_genesis != manifest.get("genesis_hash"):
-        return {
-            "classification": "genesis_changed",
-            "action": "freeze_archive_and_approve_new_season",
-            "auto_remint_allowed": False,
-            "reset_confirmed": True,
-            "reasons": [
-                f"Cluster genesis changed from {manifest.get('genesis_hash')} to {obs_genesis}; "
-                "archive prior season proof and require an explicitly approved new season"
-            ],
-        }
+        if obs_genesis in FORBIDDEN_GENESIS_HASHES:
+            return {
+                "classification": "forbidden_genesis",
+                "action": "abort_fail_closed",
+                "auto_remint_allowed": False,
+                "reset_confirmed": False,
+                "operator_approval_required": True,
+                "reasons": [f"Forbidden mainnet/testnet genesis_hash detected: {obs_genesis}"],
+            }
+
+        if obs_genesis != manifest.get("genesis_hash"):
+            if (
+                operator_confirmed_genesis is not None
+                and is_valid_32_byte_base58(operator_confirmed_genesis)
+                and operator_confirmed_genesis == obs_genesis
+            ):
+                return {
+                    "classification": "genesis_reset_confirmed",
+                    "action": "archive_and_approve_new_season",
+                    "auto_remint_allowed": False,
+                    "reset_confirmed": True,
+                    "operator_approval_required": False,
+                    "reasons": [
+                        f"Operator confirmed cluster genesis change from {manifest.get('genesis_hash')} "
+                        f"to {obs_genesis}; archive prior season proof and start an approved new season"
+                    ],
+                }
+            return {
+                "classification": "genesis_changed_unconfirmed",
+                "action": "freeze_and_investigate_genesis_change",
+                "auto_remint_allowed": False,
+                "reset_confirmed": False,
+                "operator_approval_required": True,
+                "reasons": [
+                    f"Single observation of distinct genesis_hash {obs_genesis} (manifest expects "
+                    f"{manifest.get('genesis_hash')}); freeze activity, verify independently, and "
+                    "pass explicit operator_confirmed_genesis before treating as a confirmed reset"
+                ],
+            }
 
     if observed.get("account_missing") is True:
         return {
@@ -86,19 +168,27 @@ def classify_incident(
             "action": "freeze_and_investigate",
             "auto_remint_allowed": False,
             "reset_confirmed": False,
+            "operator_approval_required": True,
             "reasons": [
                 "Expected program or season account is missing on the same genesis; "
                 "investigate before any action and never auto-remint"
             ],
         }
 
-    check = verify_observed_cluster_state(manifest, observed, allow_localnet=allow_localnet)
+    check = verify_observed_cluster_state(
+        manifest,
+        observed,
+        allow_localnet=allow_localnet,
+        expected_program_id=expected_program_id,
+        expected_idl_sha256=expected_idl_sha256,
+    )
     if not check["ok"]:
         return {
             "classification": "program_or_authority_mismatch",
             "action": "freeze_and_investigate",
             "auto_remint_allowed": False,
             "reset_confirmed": False,
+            "operator_approval_required": True,
             "reasons": check["errors"],
         }
 
@@ -107,6 +197,7 @@ def classify_incident(
         "action": "continue",
         "auto_remint_allowed": False,
         "reset_confirmed": False,
+        "operator_approval_required": False,
         "reasons": [],
     }
 
@@ -116,23 +207,38 @@ def build_archive_proof(
     snapshot: dict[str, Any],
     *,
     allow_localnet: bool = False,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
     expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
     require_frozen: bool = True,
+    unplanned_reset: bool = False,
 ) -> dict[str, Any]:
-    """Validate a season manifest + snapshot and emit a deterministic archived-evidence proof."""
+    """Validate a season manifest + snapshot and emit a deterministic archived-evidence proof.
+
+    For planned rollovers (`unplanned_reset=False`), requires `buysPaused=True` and emits
+    `status="archived_evidence"` (`archive_kind="frozen_final"`).
+    For unplanned cluster resets (`unplanned_reset=True`), permits archiving the last
+    finalized running snapshot with `status="archived_unplanned_reset_evidence"`
+    (`archive_kind="pre_reset_running_snapshot"`). Both set `live_on_chain=False`.
+    """
     man_res = validate_manifest(
         manifest,
         allow_localnet=allow_localnet,
+        expected_program_id=expected_program_id,
         expected_idl_sha256=expected_idl_sha256,
     )
     snap_res = validate_snapshot_against_manifest(snapshot, manifest)
     errors = list(man_res["errors"]) + list(snap_res["errors"])
 
-    if isinstance(snapshot, dict) and isinstance(snapshot.get("season"), dict):
-        if require_frozen and snapshot["season"].get("buysPaused") is not True:
-            errors.append(
-                "Season must have buysPaused=true before emitting a final reset archive proof"
-            )
+    buys_paused = (
+        snapshot["season"].get("buysPaused")
+        if isinstance(snapshot, dict) and isinstance(snapshot.get("season"), dict)
+        else None
+    )
+    if require_frozen and not unplanned_reset and buys_paused is not True:
+        errors.append(
+            "Season must have buysPaused=true before emitting a frozen final archive proof "
+            "(use unplanned_reset=True only for an unplanned cluster reset)"
+        )
 
     if (
         man_res["ok"]
@@ -147,9 +253,17 @@ def build_archive_proof(
     if errors:
         return {"ok": False, "errors": errors, "archive": None}
 
+    if unplanned_reset and buys_paused is not True:
+        status = "archived_unplanned_reset_evidence"
+        archive_kind = "pre_reset_running_snapshot"
+    else:
+        status = "archived_evidence"
+        archive_kind = "frozen_final"
+
     body = {
         "schema_version": ARCHIVE_SCHEMA_VERSION,
-        "status": "archived_evidence",
+        "status": status,
+        "archive_kind": archive_kind,
         "live_on_chain": False,
         "cluster": manifest["cluster"],
         "genesis_hash": manifest["genesis_hash"],
@@ -174,8 +288,10 @@ def verify_archive_proof(archive: dict[str, Any], snapshot: dict[str, Any]) -> d
 
     if archive.get("schema_version") != ARCHIVE_SCHEMA_VERSION:
         errors.append(f"Unsupported archive schema_version: {archive.get('schema_version')!r}")
-    if archive.get("status") != "archived_evidence":
-        errors.append("Archive status must be 'archived_evidence'")
+    if archive.get("status") not in VALID_ARCHIVE_STATUSES:
+        errors.append(
+            f"Archive status must be one of {sorted(VALID_ARCHIVE_STATUSES)}, got {archive.get('status')!r}"
+        )
     if archive.get("live_on_chain") is not False:
         errors.append("Archived season proof must explicitly set live_on_chain=false")
 
@@ -209,31 +325,44 @@ def rehearse_season_reset(
     *,
     reset_reason: str = "scheduled_rollover",
     allow_localnet: bool = False,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
     expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
+    unplanned_reset: bool = False,
+    approved_changes: set[str] | frozenset[str] | None = None,
 ) -> dict[str, Any]:
-    """Rehearse archiving a frozen season and transitioning to a fresh approved season offline.
+    """Rehearse archiving a season and transitioning to a fresh approved season offline.
 
     Enforces:
-    - Prior season manifest + snapshot are valid, conserved, and frozen (`buysPaused=true`).
+    - Prior season manifest + snapshot are valid, conserved, and frozen (unless `unplanned_reset=True`
+      for `cluster_genesis_reset`).
     - Next season manifest + snapshot are valid, conserved, and fail closed on mainnet/ABI/authority drift.
+    - Any change between seasons (program_id, idl_sha256, binary_sha256, genesis_hash, or authorities.*)
+      is reported and rejected unless explicitly listed in `approved_changes`.
     - Season ID strictly increases and season PDA is distinct (no season ID reuse).
-    - For `cluster_genesis_reset`: genesis hash must differ from the archived season.
-    - For `scheduled_rollover`: genesis hash matches and slot does not regress.
-    - Zero carried-over positions, supply, reserve, fees, or auto-reminted balances in the fresh season.
+    - Freshly enrolled players in the new season start at exact `INITIAL_GRANT` with `next_sequence == 1`
+      (matching scout_game's `enroll`), with zero carried-over positions, supply, reserve, or fees.
     """
     errors: list[str] = []
+    approved = set(approved_changes or ())
 
     if reset_reason not in VALID_RESET_REASONS:
         errors.append(
             f"Unsupported reset_reason '{reset_reason}'; expected one of {sorted(VALID_RESET_REASONS)}"
         )
 
+    if unplanned_reset and reset_reason != "cluster_genesis_reset":
+        errors.append(
+            "unplanned_reset=True is only permitted with reset_reason='cluster_genesis_reset'"
+        )
+
     archive_res = build_archive_proof(
         prev_manifest,
         prev_snapshot,
         allow_localnet=allow_localnet,
+        expected_program_id=expected_program_id,
         expected_idl_sha256=expected_idl_sha256,
         require_frozen=True,
+        unplanned_reset=unplanned_reset,
     )
     if not archive_res["ok"]:
         errors.extend([f"prev: {e}" for e in archive_res["errors"]])
@@ -241,6 +370,7 @@ def rehearse_season_reset(
     next_man_res = validate_manifest(
         next_manifest,
         allow_localnet=allow_localnet,
+        expected_program_id=expected_program_id,
         expected_idl_sha256=expected_idl_sha256,
     )
     if not next_man_res["ok"]:
@@ -250,6 +380,7 @@ def rehearse_season_reset(
     if not next_snap_res["ok"]:
         errors.extend([f"next_snapshot: {e}" for e in next_snap_res["errors"]])
 
+    detected_changes: dict[str, dict[str, Any]] = {}
     if archive_res["ok"] and next_man_res["ok"] and next_snap_res["ok"]:
         prev_sid = int(prev_manifest["season"]["season_id"])
         next_sid = int(next_manifest["season"]["season_id"])
@@ -260,6 +391,14 @@ def rehearse_season_reset(
 
         if next_manifest["pdas"]["season"] == prev_manifest["pdas"]["season"]:
             errors.append("New season PDA must be distinct from archived season PDA")
+
+        detected_changes = diff_season_manifests(prev_manifest, next_manifest)
+        unapproved = sorted(set(detected_changes.keys()) - approved)
+        if unapproved:
+            errors.append(
+                "Unapproved cross-season changes detected (explicit operator approval required): "
+                + ", ".join(unapproved)
+            )
 
         if reset_reason == "cluster_genesis_reset":
             if next_manifest["genesis_hash"] == prev_manifest["genesis_hash"]:
@@ -293,20 +432,28 @@ def rehearse_season_reset(
                     f"Fresh season market {market['startupId']} must start with zero supply/reserve/fees"
                 )
         for player in next_snapshot["players"]:
-            if player["balance"] != str(INITIAL_GRANT) or player["sequence"] != "0":
+            if (
+                player["balance"] != str(INITIAL_GRANT)
+                or player["sequence"] != str(INITIAL_PLAYER_SEQUENCE)
+            ):
                 errors.append(
                     f"Fresh season player {player['signer']} must start at exact initial grant "
-                    f"{INITIAL_GRANT} with sequence 0 (no carried-over or auto-reminted state)"
+                    f"{INITIAL_GRANT} with next_sequence {INITIAL_PLAYER_SEQUENCE} "
+                    "(no carried-over or auto-reminted state)"
                 )
 
     summary = None
     if len(errors) == 0:
         summary = {
             "reset_reason": reset_reason,
+            "unplanned_reset": unplanned_reset,
             "archived_season_id": prev_manifest["season"]["season_id"],
             "next_season_id": next_manifest["season"]["season_id"],
             "genesis_changed": prev_manifest["genesis_hash"] != next_manifest["genesis_hash"],
+            "detected_changes": detected_changes,
+            "approved_changes": sorted(approved & set(detected_changes.keys())),
             "archived_snapshot_sha256": archive_res["archive"]["snapshot_sha256"],
+            "archive_status": archive_res["archive"]["status"],
             "archive_sha256": archive_res["archive"]["archive_sha256"],
             "next_snapshot_sha256": next_snap_res["snapshotSha256"],
             "next_manifest_sha256": next_man_res["manifest_sha256"],
@@ -315,6 +462,7 @@ def rehearse_season_reset(
     return {
         "ok": len(errors) == 0,
         "errors": errors,
+        "detected_changes": detected_changes,
         "archive_proof": archive_res["archive"] if len(errors) == 0 else None,
         "transition_summary": summary,
     }
@@ -323,14 +471,17 @@ def rehearse_season_reset(
 def verify_rollback_posture(
     manifest: dict[str, Any],
     snapshot: dict[str, Any],
+    observed: dict[str, Any] | None = None,
     *,
     allow_localnet: bool = False,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
     expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
 ) -> dict[str, Any]:
-    """Verify rollback posture: new enrollment and buys paused, conserved state preserved for exits."""
+    """Verify rollback posture: finalized on-chain enrollment & buys paused, non-stale slot, exits intact."""
     man_res = validate_manifest(
         manifest,
         allow_localnet=allow_localnet,
+        expected_program_id=expected_program_id,
         expected_idl_sha256=expected_idl_sha256,
     )
     snap_res = validate_snapshot_against_manifest(snapshot, manifest)
@@ -345,6 +496,66 @@ def verify_rollback_posture(
     if isinstance(snapshot, dict) and isinstance(snapshot.get("season"), dict):
         if snapshot["season"].get("buysPaused") is not True:
             errors.append("Rollback posture requires snapshot.season.buysPaused=true")
+
+    # Enforce non-stale snapshot slot against manifest slot_high_water_mark.
+    hwm_str = (manifest.get("season") or {}).get("slot_high_water_mark") if isinstance(manifest, dict) else None
+    snap_slot_str = snapshot.get("slot") if isinstance(snapshot, dict) else None
+    if (
+        isinstance(hwm_str, str)
+        and CANONICAL_U64_RE.fullmatch(hwm_str)
+        and isinstance(snap_slot_str, str)
+        and CANONICAL_U64_RE.fullmatch(snap_slot_str)
+        and int(snap_slot_str) < int(hwm_str)
+    ):
+        errors.append(
+            f"Stale rollback snapshot: snapshot slot {snap_slot_str} is below "
+            f"manifest slot_high_water_mark {hwm_str}"
+        )
+
+    # Prove on-chain enrollment_paused & buys_paused at finalized commitment (not just manifest intent).
+    if not isinstance(observed, dict):
+        errors.append(
+            "Rollback verification requires finalized observed on-chain season state proving enrollment_paused=true"
+        )
+    else:
+        obs_res = verify_observed_cluster_state(
+            manifest,
+            observed,
+            allow_localnet=allow_localnet,
+            expected_program_id=expected_program_id,
+            expected_idl_sha256=expected_idl_sha256,
+        )
+        errors.extend(obs_res["errors"])
+
+        if observed.get("commitment") != "finalized":
+            errors.append(
+                f"Rollback verification requires commitment='finalized', got {observed.get('commitment')!r}"
+            )
+
+        obs_slot = observed.get("slot")
+        if not isinstance(obs_slot, str) or not CANONICAL_U64_RE.fullmatch(obs_slot):
+            errors.append("Observed rollback state must include canonical u64 string 'slot'")
+        elif (
+            isinstance(hwm_str, str)
+            and CANONICAL_U64_RE.fullmatch(hwm_str)
+            and int(obs_slot) < int(hwm_str)
+        ):
+            errors.append(
+                f"Stale observed rollback state: slot {obs_slot} is below manifest slot_high_water_mark {hwm_str}"
+            )
+
+        obs_season = observed.get("season")
+        if not isinstance(obs_season, dict):
+            errors.append("Observed rollback state missing on-chain 'season' account")
+        else:
+            if obs_season.get("enrollment_paused") is not True:
+                errors.append(
+                    "On-chain observed season.enrollment_paused is not true; enrollment is still open"
+                )
+            if obs_season.get("buys_paused") is not True:
+                errors.append(
+                    "On-chain observed season.buys_paused is not true; buys are still open"
+                )
 
     open_positions = 0
     if isinstance(snapshot, dict) and isinstance(snapshot.get("positions"), list):

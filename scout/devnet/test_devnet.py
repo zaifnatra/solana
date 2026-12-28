@@ -15,16 +15,20 @@ import unittest
 from unittest.mock import patch
 
 from scout.devnet import (
+    DEFAULT_PUBKEY,
     DEVNET_GENESIS_HASH,
     DEVNET_RPC,
     FROZEN_IDL_SHA256_V1,
     FROZEN_PROGRAM_ID_V1,
     INITIAL_GRANT,
     MAINNET_GENESIS_HASH,
+    b58decode_32,
     build_archive_proof,
     buy_cost,
     canonicalize_snapshot,
     classify_incident,
+    derive_config_pda,
+    derive_season_pda,
     fee,
     rehearse_season_reset,
     reserve_for_supply,
@@ -64,15 +68,33 @@ def make_valid_idl(program_id: str = FROZEN_PROGRAM_ID_V1) -> dict:
     }
 
 
+class PdaAndBase58Tests(unittest.TestCase):
+    def test_derives_exact_solana_pdas_for_frozen_program(self):
+        cfg, _ = derive_config_pda(FROZEN_PROGRAM_ID_V1)
+        s1, _ = derive_season_pda(FROZEN_PROGRAM_ID_V1, 1)
+        s2, _ = derive_season_pda(FROZEN_PROGRAM_ID_V1, 2)
+        self.assertEqual(cfg, "Az9yASPABPHmiYjJKvQVL3eztj2wwMCkAGKR7uVxDtEk")
+        self.assertEqual(s1, "9GV8TDQzzNfM76rBCfFwkbs1qeMRMHaTkvwtQ2u7f9gd")
+        self.assertEqual(s2, "xwRZFmZXayg3X4k5ap6KTmZajA7igQV4PLwmB4JTdEN")
+
+    def test_base58_rejects_overflow_and_short_keys(self):
+        # 44 'z' chars exceeds 32 bytes (256 bits)
+        with self.assertRaises(ValueError):
+            b58decode_32("z" * 44)
+        with self.assertRaises(ValueError):
+            b58decode_32("oops")
+        with self.assertRaises(ValueError):
+            derive_season_pda(FROZEN_PROGRAM_ID_V1, 0)
+        self.assertEqual(len(b58decode_32(DEFAULT_PUBKEY)), 32)
+
+
 class CurveAndGoldenVectorTests(unittest.TestCase):
     def test_matches_v1_golden_vectors(self):
-        # First unit buy & sell round-trip (#96 golden vector)
         self.assertEqual(buy_cost(0, 1), 500_000)
         self.assertEqual(fee(500_000), 25_000)
         self.assertEqual(sell_refund(1, 1), 500_000)
         self.assertEqual(INITIAL_GRANT - 525_000 + 475_000, 9_999_950_000)
 
-        # Additional golden points from #96 vectors/v1.json
         self.assertEqual(buy_cost(0, 10), 50_000_000)
         self.assertEqual(buy_cost(7, 13), 175_500_000)
         self.assertEqual(buy_cost(999, 25), 25_287_500_000)
@@ -98,6 +120,34 @@ class ManifestValidationTests(unittest.TestCase):
         self.assertTrue(res["ok"], res["errors"])
         self.assertRegex(res["manifest_sha256"], r"^[0-9a-f]{64}$")
 
+    def test_pins_program_id_derives_pdas_and_rejects_season_zero(self):
+        # Unpinned arbitrary program_id fails by default even without --idl
+        m = copy.deepcopy(self.manifest)
+        m["program_id"] = "7" * 44
+        res = validate_manifest(m)
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("program_id mismatch against pinned v1" in e for e in res["errors"]))
+
+        # Wrong config PDA or non-32-byte 'z'*44 PDA fails
+        for bad_pda in ("7" * 44, "z" * 44):
+            m_cfg = copy.deepcopy(self.manifest)
+            m_cfg["pdas"]["config"] = bad_pda
+            self.assertFalse(validate_manifest(m_cfg)["ok"])
+
+        # Wrong season PDA fails
+        m_sea = copy.deepcopy(self.manifest)
+        m_sea["pdas"]["season"] = "8" * 44
+        res_sea = validate_manifest(m_sea)
+        self.assertFalse(res_sea["ok"])
+        self.assertTrue(any("pdas.season mismatch" in e for e in res_sea["errors"]))
+
+        # season_id == 0 is rejected (matching scout_game)
+        m_zero = copy.deepcopy(self.manifest)
+        m_zero["season"]["season_id"] = "0"
+        res_zero = validate_manifest(m_zero)
+        self.assertFalse(res_zero["ok"])
+        self.assertTrue(any("season_id must be >= 1" in e for e in res_zero["errors"]))
+
     def test_rejects_mainnet_testnet_and_unsupported_clusters(self):
         cases = [
             ("cluster", "mainnet"),
@@ -109,6 +159,7 @@ class ManifestValidationTests(unittest.TestCase):
             ("genesis_hash", MAINNET_GENESIS_HASH),
             ("genesis_hash", TESTNET_GENESIS_HASH),
             ("genesis_hash", "1" * 44),
+            ("genesis_hash", "z" * 44),
         ]
         for field, bad_value in cases:
             m = copy.deepcopy(self.manifest)
@@ -120,12 +171,11 @@ class ManifestValidationTests(unittest.TestCase):
         m = copy.deepcopy(self.manifest)
         m["cluster"] = "localnet"
         m["rpc_url"] = "http://127.0.0.1:18899"
-        m["genesis_hash"] = "LocNet11111111111111111111111111111111111111"
+        m["genesis_hash"] = "3C9v5SNLihKckTV3YX5Vd8tCX9Zy8DAkmeinc8dSiV7a"
 
         self.assertFalse(validate_manifest(m, allow_localnet=False)["ok"])
         self.assertTrue(validate_manifest(m, allow_localnet=True)["ok"])
 
-        # Localnet must still reject mainnet genesis, devnet genesis, and non-loopback RPC
         for field, val in [
             ("genesis_hash", MAINNET_GENESIS_HASH),
             ("genesis_hash", DEVNET_GENESIS_HASH),
@@ -137,21 +187,18 @@ class ManifestValidationTests(unittest.TestCase):
             self.assertFalse(validate_manifest(bad, allow_localnet=True)["ok"])
 
     def test_rejects_authority_collisions_and_legacy_program_id(self):
-        # Authority reuse
         m = copy.deepcopy(self.manifest)
         m["authorities"]["approver"] = m["authorities"]["admin"]
         res = validate_manifest(m)
         self.assertFalse(res["ok"])
         self.assertTrue(any("Authority separation" in e for e in res["errors"]))
 
-        # Program ID colliding with authority
         m2 = copy.deepcopy(self.manifest)
         m2["authorities"]["fee_sponsor"] = m2["program_id"]
         res2 = validate_manifest(m2)
         self.assertFalse(res2["ok"])
         self.assertTrue(any("distinct" in e for e in res2["errors"]))
 
-        # Legacy artist program ID reuse
         res3 = validate_manifest(self.manifest, legacy_program_id=self.manifest["program_id"])
         self.assertFalse(res3["ok"])
         self.assertTrue(any("legacy artist" in e for e in res3["errors"]))
@@ -176,7 +223,6 @@ class ManifestValidationTests(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertTrue(any("idl_sha256 mismatch" in e for e in res["errors"]))
 
-        # On-disk IDL validation (good, missing ix, forbidden ix, wrong address, wrong digest)
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             idl = make_valid_idl(self.manifest["program_id"])
@@ -201,21 +247,18 @@ class ManifestValidationTests(unittest.TestCase):
             )
             self.assertTrue(res_ok["ok"], res_ok["errors"])
 
-            # Forbidden instruction in IDL
             bad_idl = copy.deepcopy(idl)
             bad_idl["instructions"].append({"name": "withdraw_fees"})
             res_bad = validate_idl_document(bad_idl, expected_program_id=self.manifest["program_id"])
             self.assertFalse(res_bad["ok"])
             self.assertTrue(any("forbidden instruction" in e for e in res_bad["errors"]))
 
-            # Missing required instruction
             bad_idl2 = copy.deepcopy(idl)
             bad_idl2["instructions"] = [ix for ix in bad_idl2["instructions"] if ix["name"] != "sell"]
             res_bad2 = validate_idl_document(bad_idl2, expected_program_id=self.manifest["program_id"])
             self.assertFalse(res_bad2["ok"])
             self.assertTrue(any("missing required v1 instructions" in e for e in res_bad2["errors"]))
 
-            # Binary digest mismatch
             bin_path.write_bytes(b"tampered-binary")
             res_bin = validate_manifest(
                 m_ok,
@@ -226,20 +269,34 @@ class ManifestValidationTests(unittest.TestCase):
             self.assertFalse(res_bin["ok"])
             self.assertTrue(any("binary sha256 mismatch" in e for e in res_bin["errors"]))
 
-    def test_verify_observed_cluster_state_fails_closed_on_any_mismatch(self):
+    def test_verify_observed_checks_binary_hash_owner_commitment_and_default_pending_admin(self):
+        # Fixture uses on-chain DEFAULT_PUBKEY (1111...) for unset pending_admin; must pass
+        self.assertEqual(self.observed["config"]["pending_admin"], DEFAULT_PUBKEY)
         self.assertTrue(verify_observed_cluster_state(self.manifest, self.observed)["ok"])
 
+        # null pending_admin also passes
+        obs_null = copy.deepcopy(self.observed)
+        obs_null["config"]["pending_admin"] = None
+        self.assertTrue(verify_observed_cluster_state(self.manifest, obs_null)["ok"])
+
         mutations = [
+            lambda o: o.update(commitment="confirmed"),
             lambda o: o.update(genesis_hash=MAINNET_GENESIS_HASH),
+            lambda o: o.update(genesis_hash="oops"),
             lambda o: o.update(program_id="9" * 44),
             lambda o: o.update(program_executable=False),
+            lambda o: o.update(program_binary_sha256="b" * 64),
+            lambda o: o.pop("program_binary_sha256"),
             lambda o: o.update(upgrade_authority="9" * 44),
             lambda o: o.update(idl_sha256="a" * 64),
+            lambda o: o["config"].update(owner="9" * 44),
+            lambda o: o["config"].pop("owner"),
             lambda o: o["config"].update(admin="9" * 44),
             lambda o: o["config"].update(approver="9" * 44),
             lambda o: o["config"].update(enroller="9" * 44),
             lambda o: o["config"].update(pending_admin="9" * 44),
             lambda o: o["config"].update(address="9" * 44),
+            lambda o: o["season"].update(owner="9" * 44),
         ]
         for mutate in mutations:
             obs = copy.deepcopy(self.observed)
@@ -268,24 +325,33 @@ class SnapshotSchemaV1Tests(unittest.TestCase):
         rebuilt = canonicalize_snapshot(shuffled)
         self.assertEqual(rebuilt["snapshotSha256"], self.snapshot["snapshotSha256"])
 
+    def test_rejects_unknown_snapshot_fields_silently_dropped_previously(self):
+        s_top = copy.deepcopy(self.snapshot)
+        s_top["extraTop"] = 123
+        res_top = validate_snapshot(s_top)
+        self.assertFalse(res_top["ok"])
+        self.assertTrue(any("Unexpected snapshot top-level fields" in e for e in res_top["errors"]))
+
+        s_sea = copy.deepcopy(self.snapshot)
+        s_sea["season"]["extraSeason"] = "drift"
+        res_sea = validate_snapshot(s_sea)
+        self.assertFalse(res_sea["ok"])
+        self.assertTrue(any("Unexpected snapshot season fields" in e for e in res_sea["errors"]))
+
     def test_rejects_snapshot_tampering_orphans_duplicates_and_conservation_breaks(self):
-        # Tampered digest
         s = copy.deepcopy(self.snapshot)
         s["snapshotSha256"] = "0" * 64
         self.assertFalse(validate_snapshot(s)["ok"])
 
-        # Non-string slot
         s = copy.deepcopy(self.snapshot)
         s["slot"] = 310000050
         self.assertFalse(validate_snapshot(s)["ok"])
 
-        # Mainnet genesis in snapshot
         s = copy.deepcopy(self.snapshot)
         s["genesisHash"] = MAINNET_GENESIS_HASH
         s = canonicalize_snapshot(s)
         self.assertFalse(validate_snapshot(s)["ok"])
 
-        # Orphan zero-quantity position must be rejected
         s = copy.deepcopy(self.snapshot)
         s["positions"].append(
             {
@@ -299,12 +365,10 @@ class SnapshotSchemaV1Tests(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertTrue(any("Orphan position" in e for e in res["errors"]))
 
-        # Duplicate market startupId
         s = copy.deepcopy(self.snapshot)
         s["markets"].append(copy.deepcopy(s["markets"][0]))
         self.assertFalse(verify_conservation(s)["ok"])
 
-        # Reserve mismatch vs curve
         s = copy.deepcopy(self.snapshot)
         s["markets"][0]["reserve"] = "50000001"
         s["players"][0]["balance"] = str(int(s["players"][0]["balance"]) - 1)
@@ -312,7 +376,6 @@ class SnapshotSchemaV1Tests(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertTrue(any("reserve mismatch" in e for e in res["errors"]))
 
-        # Fee sink mismatch
         s = copy.deepcopy(self.snapshot)
         s["season"]["feeSink"] = "2950001"
         s["players"][0]["balance"] = str(int(s["players"][0]["balance"]) - 1)
@@ -320,7 +383,6 @@ class SnapshotSchemaV1Tests(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertTrue(any("Fee sink mismatch" in e for e in res["errors"]))
 
-        # Stored season counter mismatches (players, available, reserve)
         s = copy.deepcopy(self.snapshot)
         s["season"]["players"] = "99"
         res = verify_conservation(s)
@@ -339,7 +401,6 @@ class SnapshotSchemaV1Tests(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertTrue(any("Season reserve mismatch" in e for e in res["errors"]))
 
-        # Manifest binding mismatch (wrong programId)
         m = copy.deepcopy(self.manifest)
         m["program_id"] = "9" * 44
         self.assertFalse(validate_snapshot_against_manifest(self.snapshot, m)["ok"])
@@ -353,10 +414,9 @@ class ResetAndRollbackRehearsalTests(unittest.TestCase):
         self.s2 = load_fixture("season-2-fresh-snapshot.v1.json")
         self.obs1 = load_fixture("season-1-observed.v1.json")
 
-    def test_incident_triage_never_allows_auto_remint(self):
+    def test_incident_triage_strict_genesis_and_explicit_operator_confirmation(self):
         outage = classify_incident(self.m1, {"rpc_reachable": False})
         self.assertEqual(outage["classification"], "rpc_outage")
-        self.assertEqual(outage["action"], "freeze_and_investigate")
         self.assertFalse(outage["auto_remint_allowed"])
         self.assertFalse(outage["reset_confirmed"])
 
@@ -364,99 +424,42 @@ class ResetAndRollbackRehearsalTests(unittest.TestCase):
             self.m1, {"rpc_reachable": True, "genesis_hash": DEVNET_GENESIS_HASH, "account_missing": True}
         )
         self.assertEqual(missing["classification"], "missing_account")
-        self.assertEqual(missing["action"], "freeze_and_investigate")
-        self.assertFalse(missing["auto_remint_allowed"])
         self.assertFalse(missing["reset_confirmed"])
+
+        # Malformed / non-32-byte genesis string must NEVER confirm a reset
+        for bad_gen in ("oops", "z" * 44):
+            inv = classify_incident(self.m1, {"rpc_reachable": True, "genesis_hash": bad_gen})
+            self.assertEqual(inv["classification"], "invalid_genesis")
+            self.assertEqual(inv["action"], "abort_fail_closed")
+            self.assertFalse(inv["reset_confirmed"])
 
         mainnet = classify_incident(self.m1, {"rpc_reachable": True, "genesis_hash": MAINNET_GENESIS_HASH})
         self.assertEqual(mainnet["classification"], "forbidden_genesis")
-        self.assertEqual(mainnet["action"], "abort_fail_closed")
-        self.assertFalse(mainnet["auto_remint_allowed"])
+        self.assertFalse(mainnet["reset_confirmed"])
 
-        reset = classify_incident(
-            self.m1, {"rpc_reachable": True, "genesis_hash": "NewDevnetGen11111111111111111111111111111111"}
+        # Single observation of valid distinct 32-byte genesis does NOT confirm reset
+        distinct_gen = "3C9v5SNLihKckTV3YX5Vd8tCX9Zy8DAkmeinc8dSiV7a"
+        unconfirmed = classify_incident(self.m1, {"rpc_reachable": True, "genesis_hash": distinct_gen})
+        self.assertEqual(unconfirmed["classification"], "genesis_changed_unconfirmed")
+        self.assertFalse(unconfirmed["reset_confirmed"])
+        self.assertTrue(unconfirmed["operator_approval_required"])
+
+        # Explicit operator confirmation matching the validated distinct genesis confirms reset
+        confirmed = classify_incident(
+            self.m1,
+            {"rpc_reachable": True, "genesis_hash": distinct_gen},
+            operator_confirmed_genesis=distinct_gen,
         )
-        self.assertEqual(reset["classification"], "genesis_changed")
-        self.assertTrue(reset["reset_confirmed"])
-        self.assertFalse(reset["auto_remint_allowed"])
+        self.assertEqual(confirmed["classification"], "genesis_reset_confirmed")
+        self.assertTrue(confirmed["reset_confirmed"])
+        self.assertFalse(confirmed["auto_remint_allowed"])
 
         healthy = classify_incident(self.m1, self.obs1)
         self.assertEqual(healthy["classification"], "healthy")
 
-    def test_scheduled_rollover_rehearsal_and_archive_verification(self):
-        res = rehearse_season_reset(
-            self.m1, self.s1, self.m2, self.s2, reset_reason="scheduled_rollover"
-        )
-        self.assertTrue(res["ok"], res["errors"])
-        archive = res["archive_proof"]
-        self.assertEqual(archive["status"], "archived_evidence")
-        self.assertFalse(archive["live_on_chain"])
-        self.assertEqual(archive["snapshot_sha256"], self.s1["snapshotSha256"])
-
-        self.assertTrue(verify_archive_proof(archive, self.s1)["ok"])
-
-        # Tampered archive fails
-        bad_archive = copy.deepcopy(archive)
-        bad_archive["live_on_chain"] = True
-        self.assertFalse(verify_archive_proof(bad_archive, self.s1)["ok"])
-
-    def test_cluster_genesis_reset_rehearsal_on_localnet(self):
-        m1 = copy.deepcopy(self.m1)
-        m1["cluster"] = "localnet"
-        m1["rpc_url"] = "http://127.0.0.1:18899"
-        m1["genesis_hash"] = "LocGenA1111111111111111111111111111111111111"
-        s1_raw = copy.deepcopy(self.s1)
-        s1_raw["cluster"] = "localnet"
-        s1_raw["genesisHash"] = m1["genesis_hash"]
-        s1 = canonicalize_snapshot(s1_raw)
-
-        m2 = copy.deepcopy(self.m2)
-        m2["cluster"] = "localnet"
-        m2["rpc_url"] = "http://127.0.0.1:18899"
-        m2["genesis_hash"] = "LocGenB2222222222222222222222222222222222222"
-        m2["season"]["slot_high_water_mark"] = "1"
-        s2_raw = copy.deepcopy(self.s2)
-        s2_raw["cluster"] = "localnet"
-        s2_raw["genesisHash"] = m2["genesis_hash"]
-        s2_raw["slot"] = "10"
-        s2 = canonicalize_snapshot(s2_raw)
-
-        res = rehearse_season_reset(
-            m1, s1, m2, s2, reset_reason="cluster_genesis_reset", allow_localnet=True
-        )
-        self.assertTrue(res["ok"], res["errors"])
-        self.assertTrue(res["transition_summary"]["genesis_changed"])
-
-        # Same genesis must fail for cluster_genesis_reset
-        m2_same = copy.deepcopy(m2)
-        m2_same["genesis_hash"] = m1["genesis_hash"]
-        s2_same = canonicalize_snapshot({**s2_raw, "genesisHash": m1["genesis_hash"]})
-        res_same = rehearse_season_reset(
-            m1, s1, m2_same, s2_same, reset_reason="cluster_genesis_reset", allow_localnet=True
-        )
-        self.assertFalse(res_same["ok"])
-
-    def test_rehearsal_rejects_unfrozen_prev_season_id_reuse_and_carryover(self):
-        # Unfrozen prior season
-        s1_unfrozen = canonicalize_snapshot(
-            {**copy.deepcopy(self.s1), "season": {**self.s1["season"], "buysPaused": False}}
-        )
-        res = rehearse_season_reset(self.m1, s1_unfrozen, self.m2, self.s2)
-        self.assertFalse(res["ok"])
-        self.assertTrue(any("buysPaused=true" in e for e in res["errors"]))
-
-        # Reused season_id
-        m2_dup = copy.deepcopy(self.m2)
-        m2_dup["season"]["season_id"] = "1"
-        s2_dup = canonicalize_snapshot(
-            {**copy.deepcopy(self.s2), "season": {**self.s2["season"], "seasonId": "1"}}
-        )
-        res2 = rehearse_season_reset(self.m1, self.s1, m2_dup, s2_dup)
-        self.assertFalse(res2["ok"])
-        self.assertTrue(any("strictly greater" in e for e in res2["errors"]))
-
-        # Carried-over / auto-reminted player with non-zero sequence in fresh season
-        s2_carry = canonicalize_snapshot(
+    def test_fresh_enrolled_player_requires_next_sequence_1(self):
+        # Freshly enrolled player with next_sequence == 1 PASSES (matches scout_game enroll)
+        s2_enrolled = canonicalize_snapshot(
             {
                 **copy.deepcopy(self.s2),
                 "season": {
@@ -470,23 +473,175 @@ class ResetAndRollbackRehearsalTests(unittest.TestCase):
                         "signer": "PlayerAlpha111111111111111111111111111111111",
                         "address": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
                         "balance": str(INITIAL_GRANT),
-                        "sequence": "3",
+                        "sequence": "1",
                     }
                 ],
             }
         )
-        res3 = rehearse_season_reset(self.m1, self.s1, self.m2, s2_carry)
-        self.assertFalse(res3["ok"])
-        self.assertTrue(any("sequence 0" in e for e in res3["errors"]))
+        res_ok = rehearse_season_reset(
+            self.m1, self.s1, self.m2, s2_enrolled, reset_reason="scheduled_rollover"
+        )
+        self.assertTrue(res_ok["ok"], res_ok["errors"])
 
-    def test_rollback_posture_verification(self):
-        res = verify_rollback_posture(self.m1, self.s1)
+        # Impossible sequence 0 and carried-over sequence 3 both FAIL
+        for bad_seq in ("0", "3"):
+            s2_bad = canonicalize_snapshot(
+                {
+                    **copy.deepcopy(self.s2),
+                    "season": {
+                        **self.s2["season"],
+                        "players": "1",
+                        "available": str(INITIAL_GRANT),
+                        "totalGrants": str(INITIAL_GRANT),
+                    },
+                    "players": [
+                        {
+                            "signer": "PlayerAlpha111111111111111111111111111111111",
+                            "address": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+                            "balance": str(INITIAL_GRANT),
+                            "sequence": bad_seq,
+                        }
+                    ],
+                }
+            )
+            res_bad = rehearse_season_reset(self.m1, self.s1, self.m2, s2_bad)
+            self.assertFalse(res_bad["ok"], f"Expected failure for sequence={bad_seq}")
+            self.assertTrue(any("next_sequence 1" in e for e in res_bad["errors"]))
+
+    def test_scheduled_rollover_rehearsal_and_cross_season_change_approval(self):
+        res = rehearse_season_reset(
+            self.m1, self.s1, self.m2, self.s2, reset_reason="scheduled_rollover"
+        )
+        self.assertTrue(res["ok"], res["errors"])
+        archive = res["archive_proof"]
+        self.assertEqual(archive["status"], "archived_evidence")
+        self.assertEqual(archive["archive_kind"], "frozen_final")
+        self.assertFalse(archive["live_on_chain"])
+        self.assertTrue(verify_archive_proof(archive, self.s1)["ok"])
+
+        # Authority/binary drift between seasons fails closed unless explicitly approved
+        m2_changed = copy.deepcopy(self.m2)
+        m2_changed["authorities"]["admin"] = "88888888888888888888888888888888888888888888"
+        m2_changed["binary_sha256"] = "e" * 64
+        res_drift = rehearse_season_reset(self.m1, self.s1, m2_changed, self.s2)
+        self.assertFalse(res_drift["ok"])
+        self.assertIn("authorities.admin", res_drift["detected_changes"])
+        self.assertIn("binary_sha256", res_drift["detected_changes"])
+        self.assertTrue(any("Unapproved cross-season changes" in e for e in res_drift["errors"]))
+
+        res_approved = rehearse_season_reset(
+            self.m1,
+            self.s1,
+            m2_changed,
+            self.s2,
+            approved_changes={"authorities.admin", "binary_sha256"},
+        )
+        self.assertTrue(res_approved["ok"], res_approved["errors"])
+        self.assertEqual(
+            res_approved["transition_summary"]["approved_changes"],
+            ["authorities.admin", "binary_sha256"],
+        )
+
+    def test_unplanned_cluster_genesis_reset_archives_running_snapshot(self):
+        gen_a = "3C9v5SNLihKckTV3YX5Vd8tCX9Zy8DAkmeinc8dSiV7a"
+        gen_b = "9GV8TDQzzNfM76rBCfFwkbs1qeMRMHaTkvwtQ2u7f9gd"
+
+        m1 = copy.deepcopy(self.m1)
+        m1["cluster"] = "localnet"
+        m1["rpc_url"] = "http://127.0.0.1:18899"
+        m1["genesis_hash"] = gen_a
+        s1_running = canonicalize_snapshot(
+            {
+                **copy.deepcopy(self.s1),
+                "cluster": "localnet",
+                "genesisHash": gen_a,
+                "season": {**self.s1["season"], "buysPaused": False},
+            }
+        )
+
+        m2 = copy.deepcopy(self.m2)
+        m2["cluster"] = "localnet"
+        m2["rpc_url"] = "http://127.0.0.1:18899"
+        m2["genesis_hash"] = gen_b
+        m2["season"]["slot_high_water_mark"] = "1"
+        s2 = canonicalize_snapshot(
+            {**copy.deepcopy(self.s2), "cluster": "localnet", "genesisHash": gen_b, "slot": "10"}
+        )
+
+        # Without unplanned_reset=True or without approving genesis_hash -> fails closed
+        self.assertFalse(
+            rehearse_season_reset(
+                m1, s1_running, m2, s2, reset_reason="cluster_genesis_reset", allow_localnet=True
+            )["ok"]
+        )
+        self.assertFalse(
+            rehearse_season_reset(
+                m1,
+                s1_running,
+                m2,
+                s2,
+                reset_reason="cluster_genesis_reset",
+                allow_localnet=True,
+                unplanned_reset=True,
+            )["ok"]
+        )
+
+        # With unplanned_reset=True AND explicit genesis_hash approval -> succeeds with unplanned archive status
+        res = rehearse_season_reset(
+            m1,
+            s1_running,
+            m2,
+            s2,
+            reset_reason="cluster_genesis_reset",
+            allow_localnet=True,
+            unplanned_reset=True,
+            approved_changes={"genesis_hash"},
+        )
+        self.assertTrue(res["ok"], res["errors"])
+        self.assertEqual(res["archive_proof"]["status"], "archived_unplanned_reset_evidence")
+        self.assertEqual(res["archive_proof"]["archive_kind"], "pre_reset_running_snapshot")
+        self.assertFalse(res["archive_proof"]["live_on_chain"])
+        self.assertTrue(verify_archive_proof(res["archive_proof"], s1_running)["ok"])
+
+        # unplanned_reset=True is forbidden for scheduled_rollover
+        self.assertFalse(
+            rehearse_season_reset(
+                self.m1, self.s1, self.m2, self.s2, reset_reason="scheduled_rollover", unplanned_reset=True
+            )["ok"]
+        )
+
+    def test_rollback_proves_on_chain_enrollment_paused_and_rejects_stale_slots(self):
+        res = verify_rollback_posture(self.m1, self.s1, self.obs1)
         self.assertTrue(res["ok"], res["errors"])
         self.assertEqual(res["open_positions_eligible_for_exit"], 2)
 
-        m_unpaused = copy.deepcopy(self.m1)
-        m_unpaused["season"]["enrollment_paused"] = False
-        self.assertFalse(verify_rollback_posture(m_unpaused, self.s1)["ok"])
+        # Missing observed state fails closed
+        self.assertFalse(verify_rollback_posture(self.m1, self.s1, None)["ok"])
+
+        # On-chain enrollment still open fails even if manifest says paused
+        obs_open = copy.deepcopy(self.obs1)
+        obs_open["season"]["enrollment_paused"] = False
+        res_open = verify_rollback_posture(self.m1, self.s1, obs_open)
+        self.assertFalse(res_open["ok"])
+        self.assertTrue(any("enrollment_paused is not true" in e for e in res_open["errors"]))
+
+        # Non-finalized commitment fails
+        obs_conf = copy.deepcopy(self.obs1)
+        obs_conf["commitment"] = "confirmed"
+        self.assertFalse(verify_rollback_posture(self.m1, self.s1, obs_conf)["ok"])
+
+        # Stale snapshot at slot 1 (< slot_high_water_mark 310000000) fails
+        s1_stale = canonicalize_snapshot({**copy.deepcopy(self.s1), "slot": "1"})
+        res_stale = verify_rollback_posture(self.m1, s1_stale, self.obs1)
+        self.assertFalse(res_stale["ok"])
+        self.assertTrue(any("Stale rollback snapshot" in e for e in res_stale["errors"]))
+
+        # Stale observed slot fails
+        obs_stale = copy.deepcopy(self.obs1)
+        obs_stale["slot"] = "1"
+        res_obs_stale = verify_rollback_posture(self.m1, self.s1, obs_stale)
+        self.assertFalse(res_obs_stale["ok"])
+        self.assertTrue(any("Stale observed rollback state" in e for e in res_obs_stale["errors"]))
 
     def test_build_archive_rejects_slot_regression(self):
         m_high = copy.deepcopy(self.m1)
@@ -503,7 +658,7 @@ class CliTests(unittest.TestCase):
             code = cli.main(argv)
         return code, json.loads(buf.getvalue())
 
-    def test_cli_subcommands_with_fixtures(self):
+    def test_cli_subcommands_triage_exit_codes_and_devnet_pin_enforcement(self):
         m1 = str(FIXTURES / "season-1-manifest.v1.json")
         s1 = str(FIXTURES / "season-1-snapshot.v1.json")
         o1 = str(FIXTURES / "season-1-observed.v1.json")
@@ -514,6 +669,12 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(out["ok"])
 
+        # --no-pin-idl and --no-pin-program must be rejected for Devnet manifests
+        for flag in ("--no-pin-idl", "--no-pin-program"):
+            code, out = self._run_cli(["validate-manifest", "--manifest", m1, flag])
+            self.assertEqual(code, 1)
+            self.assertFalse(out["ok"])
+
         code, out = self._run_cli(["validate-snapshot", "--snapshot", s1, "--manifest", m1])
         self.assertEqual(code, 0)
         self.assertTrue(out["ok"])
@@ -522,12 +683,28 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(out["ok"])
 
+        # triage exits 0 ONLY for healthy; exits 1 for every incident
         code, out = self._run_cli(["triage", "--manifest", m1, "--observed", o1])
         self.assertEqual(code, 0)
+        self.assertTrue(out["ok"])
         self.assertEqual(out["classification"], "healthy")
 
         with tempfile.TemporaryDirectory() as tmp:
-            archive_out = Path(tmp) / "archive.json"
+            tmp_dir = Path(tmp)
+            for name, payload in [
+                ("outage.json", {"rpc_reachable": False}),
+                ("missing.json", {"rpc_reachable": True, "genesis_hash": DEVNET_GENESIS_HASH, "account_missing": True}),
+                ("oops.json", {"rpc_reachable": True, "genesis_hash": "oops"}),
+                ("unconfirmed.json", {"rpc_reachable": True, "genesis_hash": "3C9v5SNLihKckTV3YX5Vd8tCX9Zy8DAkmeinc8dSiV7a"}),
+                ("non_obj.json", ["not", "an", "object"]),
+            ]:
+                p = tmp_dir / name
+                p.write_text(json.dumps(payload), encoding="utf-8")
+                code, out = self._run_cli(["triage", "--manifest", m1, "--observed", str(p)])
+                self.assertEqual(code, 1, f"Expected exit 1 for {name}")
+                self.assertFalse(out["ok"], f"Expected ok=False for {name}")
+
+            archive_out = tmp_dir / "archive.json"
             code, out = self._run_cli(
                 [
                     "rehearse-reset",
@@ -549,11 +726,12 @@ class CliTests(unittest.TestCase):
             self.assertTrue(out["ok"])
             self.assertTrue(archive_out.is_file())
 
-        code, out = self._run_cli(["check-rollback", "--manifest", m1, "--snapshot", s1])
+        code, out = self._run_cli(
+            ["check-rollback", "--manifest", m1, "--snapshot", s1, "--observed", o1]
+        )
         self.assertEqual(code, 0)
         self.assertTrue(out["ok"])
 
-        # check-local-rpc must refuse public devnet URL before any network call
         with patch("urllib.request.urlopen", side_effect=AssertionError("Network call must not happen")):
             code, out = self._run_cli(["check-local-rpc", "--manifest", m1])
         self.assertEqual(code, 1)

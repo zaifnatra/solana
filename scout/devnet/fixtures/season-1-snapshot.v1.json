@@ -7,7 +7,7 @@
   "idlSha256": "c807636e78bff8ef31317fe5e8602a46371e7429f6ffb8ac1b498330a4ceaa6e",
   "season": {
     "seasonId": "1",
-    "address": "88888888888888888888888888888888888888888888",
+    "address": "9GV8TDQzzNfM76rBCfFwkbs1qeMRMHaTkvwtQ2u7f9gd",
     "buysPaused": true,
     "players": "2",
     "available": "19939050000",
@@ -40,13 +40,13 @@
       "signer": "PlayerAlpha111111111111111111111111111111111",
       "address": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
       "balance": "9947450000",
-      "sequence": "3"
+      "sequence": "4"
     },
     {
       "signer": "PlayerBeta2222222222222222222222222222222222",
       "address": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
       "balance": "9991600000",
-      "sequence": "1"
+      "sequence": "2"
     }
   ],
   "positions": [
@@ -78,5 +78,5 @@
       "accounted": "20000000000"
     }
   },
-  "snapshotSha256": "e0fcb9971237d1d9cbd2c364068125866d4a2f783bdc26200cc9811635f36d68"
+  "snapshotSha256": "15a16cb0f893d322b703c77c89e18ba83ca580ba67aa6c3a7f7cec51123f1bce"
 }

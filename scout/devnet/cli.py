@@ -2,7 +2,7 @@
 """Offline CLI for scout_game Devnet manifest validation and season reset rehearsal (#98).
 
 Never submits public RPC transactions, never deploys programs, and fails closed on
-mainnet, unsupported genesis hashes, or program/IDL/authority mismatches.
+mainnet, unsupported genesis hashes, or program/IDL/PDA/authority mismatches.
 """
 
 from __future__ import annotations
@@ -14,7 +14,12 @@ import sys
 import urllib.error
 import urllib.request
 
-from .constants import FORBIDDEN_GENESIS_HASHES, FROZEN_IDL_SHA256_V1, LOOPBACK_RPC_RE
+from .constants import (
+    FORBIDDEN_GENESIS_HASHES,
+    FROZEN_IDL_SHA256_V1,
+    FROZEN_PROGRAM_ID_V1,
+    LOOPBACK_RPC_RE,
+)
 from .manifest import validate_manifest, verify_observed_cluster_state
 from .rehearsal import (
     classify_incident,
@@ -24,7 +29,7 @@ from .rehearsal import (
 from .snapshot import validate_snapshot, validate_snapshot_against_manifest
 
 
-def _load_json(path: Path) -> dict:
+def _load_json(path: Path) -> object:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -32,7 +37,7 @@ def _read_only_local_genesis_check(manifest: dict) -> dict:
     """Read-only JSON-RPC getGenesisHash check strictly restricted to loopback local validators."""
     man_res = validate_manifest(manifest, allow_localnet=True)
     errors = list(man_res["errors"])
-    rpc_url = manifest.get("rpc_url")
+    rpc_url = manifest.get("rpc_url") if isinstance(manifest, dict) else None
     if not isinstance(rpc_url, str) or not LOOPBACK_RPC_RE.fullmatch(rpc_url):
         errors.append(
             "check-local-rpc only permits loopback http://127.0.0.1:<port> or http://localhost:<port> URLs"
@@ -83,7 +88,12 @@ def main(argv: list[str] | None = None) -> int:
     p_man.add_argument(
         "--no-pin-idl",
         action="store_true",
-        help="Skip comparing idl_sha256 against the default pinned v1 constant",
+        help="Skip pinned v1 IDL SHA-256 check (localnet rehearsal only; refused for devnet)",
+    )
+    p_man.add_argument(
+        "--no-pin-program",
+        action="store_true",
+        help="Skip pinned v1 program ID check (localnet rehearsal only; refused for devnet)",
     )
 
     p_snap = sub.add_parser("validate-snapshot", help="Validate a Snapshot Schema v1 file offline")
@@ -102,6 +112,11 @@ def main(argv: list[str] | None = None) -> int:
     p_tri.add_argument("--manifest", type=Path, required=True)
     p_tri.add_argument("--observed", type=Path, required=True)
     p_tri.add_argument("--allow-localnet", action="store_true")
+    p_tri.add_argument(
+        "--operator-confirmed-genesis",
+        default=None,
+        help="Explicit operator-verified 32-byte genesis hash confirming a genuine cluster reset",
+    )
 
     p_res = sub.add_parser("rehearse-reset", help="Rehearse archiving a season and starting a new one")
     p_res.add_argument("--prev-manifest", type=Path, required=True)
@@ -114,11 +129,23 @@ def main(argv: list[str] | None = None) -> int:
         default="scheduled_rollover",
     )
     p_res.add_argument("--allow-localnet", action="store_true")
+    p_res.add_argument(
+        "--unplanned-reset",
+        action="store_true",
+        help="Allow archiving a running pre-reset snapshot for an unplanned cluster_genesis_reset",
+    )
+    p_res.add_argument(
+        "--approve-change",
+        action="append",
+        default=[],
+        help="Explicitly approve a cross-season change (e.g. genesis_hash, binary_sha256, authorities.admin)",
+    )
     p_res.add_argument("--out-archive", type=Path, default=None)
 
-    p_rb = sub.add_parser("check-rollback", help="Verify rollback freeze posture offline")
+    p_rb = sub.add_parser("check-rollback", help="Verify finalized on-chain rollback freeze posture")
     p_rb.add_argument("--manifest", type=Path, required=True)
     p_rb.add_argument("--snapshot", type=Path, required=True)
+    p_rb.add_argument("--observed", type=Path, required=True)
     p_rb.add_argument("--allow-localnet", action="store_true")
 
     p_rpc = sub.add_parser(
@@ -132,14 +159,28 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "validate-manifest":
             manifest = _load_json(args.manifest)
-            expected_idl = None if args.no_pin_idl else FROZEN_IDL_SHA256_V1
-            result = validate_manifest(
-                manifest,
-                allow_localnet=args.allow_localnet,
-                expected_idl_sha256=expected_idl,
-                idl_path=args.idl,
-                binary_path=args.binary,
-            )
+            is_localnet_manifest = isinstance(manifest, dict) and manifest.get("cluster") == "localnet"
+            if (args.no_pin_idl or args.no_pin_program) and not (
+                args.allow_localnet and is_localnet_manifest
+            ):
+                result = {
+                    "ok": False,
+                    "errors": [
+                        "--no-pin-idl and --no-pin-program are restricted to localnet rehearsal "
+                        "(--allow-localnet with a localnet manifest); devnet manifests always enforce v1 pins"
+                    ],
+                }
+            else:
+                expected_idl = None if args.no_pin_idl else FROZEN_IDL_SHA256_V1
+                expected_prog = None if args.no_pin_program else FROZEN_PROGRAM_ID_V1
+                result = validate_manifest(
+                    manifest,
+                    allow_localnet=args.allow_localnet,
+                    expected_program_id=expected_prog,
+                    expected_idl_sha256=expected_idl,
+                    idl_path=args.idl,
+                    binary_path=args.binary,
+                )
         elif args.command == "validate-snapshot":
             snapshot = _load_json(args.snapshot)
             if args.manifest is not None:
@@ -157,8 +198,10 @@ def main(argv: list[str] | None = None) -> int:
                 _load_json(args.manifest),
                 _load_json(args.observed),
                 allow_localnet=args.allow_localnet,
+                operator_confirmed_genesis=args.operator_confirmed_genesis,
             )
-            result = {"ok": triage["classification"] != "forbidden_genesis", **triage}
+            # Fail closed: exit 0 ONLY when classification == "healthy".
+            result = {"ok": triage["classification"] == "healthy", **triage}
         elif args.command == "rehearse-reset":
             result = rehearse_season_reset(
                 _load_json(args.prev_manifest),
@@ -167,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
                 _load_json(args.next_snapshot),
                 reset_reason=args.reason,
                 allow_localnet=args.allow_localnet,
+                unplanned_reset=args.unplanned_reset,
+                approved_changes=set(args.approve_change),
             )
             if result["ok"] and args.out_archive is not None:
                 args.out_archive.parent.mkdir(parents=True, exist_ok=True)
@@ -177,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
             result = verify_rollback_posture(
                 _load_json(args.manifest),
                 _load_json(args.snapshot),
+                _load_json(args.observed),
                 allow_localnet=args.allow_localnet,
             )
         elif args.command == "check-local-rpc":

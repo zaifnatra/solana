@@ -1,7 +1,7 @@
 """Offline Devnet manifest, IDL/ABI, and cluster/authority binding validation (#98).
 
 Fails closed on mainnet, unsupported genesis hashes, custom non-devnet RPC URLs,
-program/IDL/authority mismatches, legacy program ID reuse, or leaked secret fields.
+program/IDL/PDA/authority/binary mismatches, legacy program ID reuse, or leaked secret fields.
 Never submits RPC transactions or deploys programs.
 """
 
@@ -16,8 +16,8 @@ from typing import Any
 from .constants import (
     ABI_VERSION,
     ALLOWED_CLUSTERS,
-    BASE58_RE,
     CANONICAL_U64_RE,
+    DEFAULT_PUBKEY,
     DEVNET_CLUSTER,
     DEVNET_GENESIS_HASH,
     DEVNET_RPC,
@@ -25,6 +25,7 @@ from .constants import (
     FORBIDDEN_GENESIS_HASHES,
     FORBIDDEN_INSTRUCTION_SUBSTRINGS,
     FROZEN_IDL_SHA256_V1,
+    FROZEN_PROGRAM_ID_V1,
     HEX_SHA256_RE,
     INITIAL_GRANT,
     LOCALNET_CLUSTER,
@@ -39,6 +40,7 @@ from .constants import (
     REQUIRED_INSTRUCTIONS_V1,
     U64_MAX,
 )
+from .pda import b58decode_32, derive_config_pda, derive_season_pda, is_valid_32_byte_base58
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -122,9 +124,14 @@ def _parse_canonical_u64(value: Any, label: str, errors: list[str]) -> int | Non
     return parsed
 
 
-def _check_base58(value: Any, label: str, errors: list[str]) -> str | None:
-    if not isinstance(value, str) or not BASE58_RE.fullmatch(value):
-        errors.append(f"{label} must be a valid base58 public key or hash")
+def _check_pubkey_or_hash(value: Any, label: str, errors: list[str]) -> str | None:
+    if not isinstance(value, str):
+        errors.append(f"{label} must be a valid 32-byte base58 public key or hash")
+        return None
+    try:
+        b58decode_32(value)
+    except ValueError as exc:
+        errors.append(f"{label} is not a valid 32-byte base58 public key or hash: {exc}")
         return None
     return value
 
@@ -132,6 +139,13 @@ def _check_base58(value: Any, label: str, errors: list[str]) -> str | None:
 def _check_sha256(value: Any, label: str, errors: list[str]) -> str | None:
     if not isinstance(value, str) or not HEX_SHA256_RE.fullmatch(value):
         errors.append(f"{label} must be a 64-character lowercase hex SHA-256")
+        return None
+    return value
+
+
+def _normalize_optional_pubkey(value: Any) -> str | None:
+    """Normalize an on-chain unset default pubkey (all-1s) to None for pending_admin comparisons."""
+    if value is None or value == DEFAULT_PUBKEY:
         return None
     return value
 
@@ -185,8 +199,8 @@ def validate_idl_document(
             )
 
     address = idl.get("address")
-    if not isinstance(address, str) or not BASE58_RE.fullmatch(address):
-        errors.append("IDL missing valid base58 'address'")
+    if not is_valid_32_byte_base58(address):
+        errors.append("IDL missing valid 32-byte base58 'address'")
     elif expected_program_id is not None and address != expected_program_id:
         errors.append(
             f"IDL program address mismatch: expected {expected_program_id}, got {address}"
@@ -248,6 +262,7 @@ def validate_manifest(
     manifest: dict[str, Any],
     *,
     allow_localnet: bool = False,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
     expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
     idl_path: Path | None = None,
     binary_path: Path | None = None,
@@ -259,11 +274,11 @@ def validate_manifest(
     - Rejects mainnet / mainnet-beta / testnet clusters and genesis hashes.
     - For devnet: requires exact public devnet RPC and devnet genesis hash.
     - For localnet (only when allow_localnet=True): requires loopback HTTP RPC and
-      a non-mainnet, non-devnet, non-testnet base58 genesis hash.
-    - Rejects unknown fields or leaked secret/keypair material.
-    - Enforces distinct program_id and distinct role authorities (upgrade_authority,
-      admin, approver, enroller, fee_sponsor) and rejects legacy artist program ID.
-    - Enforces frozen v1 IDL SHA-256 binding and optional on-disk IDL / binary digest checks.
+      a non-mainnet, non-devnet, non-testnet canonical 32-byte base58 genesis hash.
+    - Pins program_id and idl_sha256 against the frozen v1 contract by default.
+    - Rejects season_id == 0 and cryptographically derives and verifies config & season PDAs.
+    - Rejects unknown fields, leaked secret/keypair material, authority collisions,
+      and legacy artist program ID reuse.
     """
     errors: list[str] = []
 
@@ -314,7 +329,7 @@ def validate_manifest(
     if isinstance(rpc_url, str) and "mainnet" in rpc_url.lower():
         errors.append(f"Forbidden mainnet RPC URL: {rpc_url}")
 
-    valid_genesis = _check_base58(genesis_hash, "genesis_hash", errors)
+    valid_genesis = _check_pubkey_or_hash(genesis_hash, "genesis_hash", errors)
     if valid_genesis in FORBIDDEN_GENESIS_HASHES:
         errors.append(
             f"Forbidden genesis_hash '{valid_genesis}': mainnet and testnet genesis hashes are rejected"
@@ -337,8 +352,19 @@ def validate_manifest(
         if valid_genesis == DEVNET_GENESIS_HASH:
             errors.append("Localnet manifest must not reuse the public devnet genesis hash")
 
-    program_id = _check_base58(manifest.get("program_id"), "program_id", errors)
-    effective_legacy_id = legacy_program_id if legacy_program_id is not None else read_legacy_program_id()
+    program_id = _check_pubkey_or_hash(manifest.get("program_id"), "program_id", errors)
+    if (
+        expected_program_id is not None
+        and program_id is not None
+        and program_id != expected_program_id
+    ):
+        errors.append(
+            f"program_id mismatch against pinned v1 program: expected {expected_program_id}, got {program_id}"
+        )
+
+    effective_legacy_id = (
+        legacy_program_id if legacy_program_id is not None else read_legacy_program_id()
+    )
     if program_id is not None and effective_legacy_id is not None and program_id == effective_legacy_id:
         errors.append(
             f"program_id '{program_id}' reuses the legacy artist engine program ID; scout_game must be isolated"
@@ -367,15 +393,23 @@ def validate_manifest(
 
         role_values: dict[str, str] = {}
         for role in sorted(REQUIRED_AUTHORITY_KEYS):
-            val = _check_base58(authorities.get(role), f"authorities.{role}", errors)
+            val = _check_pubkey_or_hash(authorities.get(role), f"authorities.{role}", errors)
             if val is not None:
-                role_values[role] = val
+                if val == DEFAULT_PUBKEY:
+                    errors.append(f"authorities.{role} must not be the all-zero default pubkey")
+                else:
+                    role_values[role] = val
 
         pending_admin = authorities.get("pending_admin")
         if pending_admin is not None:
-            p_val = _check_base58(pending_admin, "authorities.pending_admin", errors)
-            if p_val is not None and program_id is not None and p_val == program_id:
-                errors.append("authorities.pending_admin must not equal program_id")
+            p_val = _check_pubkey_or_hash(pending_admin, "authorities.pending_admin", errors)
+            if p_val is not None:
+                if p_val == DEFAULT_PUBKEY:
+                    errors.append(
+                        "authorities.pending_admin should be null in manifest when unset, not the default pubkey"
+                    )
+                elif program_id is not None and p_val == program_id:
+                    errors.append("authorities.pending_admin must not equal program_id")
 
         if program_id is not None:
             for role, val in role_values.items():
@@ -391,25 +425,9 @@ def validate_manifest(
             else:
                 seen_roles[val] = role
 
-    # PDAs.
-    pdas = manifest.get("pdas")
-    if not isinstance(pdas, dict):
-        errors.append("pdas must be a JSON object")
-    else:
-        pda_keys = set(pdas.keys())
-        missing_pdas = sorted(REQUIRED_PDA_KEYS - pda_keys)
-        extra_pdas = sorted(pda_keys - REQUIRED_PDA_KEYS)
-        if missing_pdas:
-            errors.append(f"Missing required pdas: {', '.join(missing_pdas)}")
-        if extra_pdas:
-            errors.append(f"Unexpected pda fields: {', '.join(extra_pdas)}")
-        config_pda = _check_base58(pdas.get("config"), "pdas.config", errors)
-        season_pda = _check_base58(pdas.get("season"), "pdas.season", errors)
-        if config_pda is not None and season_pda is not None and config_pda == season_pda:
-            errors.append("pdas.config and pdas.season must be distinct")
-
-    # Season metadata.
+    # Season metadata (parse before PDAs so we can derive the exact season PDA).
     season = manifest.get("season")
+    season_id_int: int | None = None
     if not isinstance(season, dict):
         errors.append("season must be a JSON object")
     else:
@@ -420,7 +438,9 @@ def validate_manifest(
             errors.append(f"Missing required season fields: {', '.join(missing_season)}")
         if extra_season:
             errors.append(f"Unexpected season fields: {', '.join(extra_season)}")
-        _parse_canonical_u64(season.get("season_id"), "season.season_id", errors)
+        season_id_int = _parse_canonical_u64(season.get("season_id"), "season.season_id", errors)
+        if season_id_int is not None and season_id_int == 0:
+            errors.append("season.season_id must be >= 1 (season 0 is rejected by scout_game)")
         _parse_canonical_u64(season.get("slot_high_water_mark"), "season.slot_high_water_mark", errors)
         starts_at = season.get("starts_at")
         ends_at = season.get("ends_at")
@@ -434,6 +454,40 @@ def validate_manifest(
             errors.append("season.enrollment_paused must be a boolean")
         if not isinstance(season.get("buys_paused"), bool):
             errors.append("season.buys_paused must be a boolean")
+
+    # PDAs: canonical 32-byte base58 AND cryptographically derived from program_id and season_id.
+    pdas = manifest.get("pdas")
+    if not isinstance(pdas, dict):
+        errors.append("pdas must be a JSON object")
+    else:
+        pda_keys = set(pdas.keys())
+        missing_pdas = sorted(REQUIRED_PDA_KEYS - pda_keys)
+        extra_pdas = sorted(pda_keys - REQUIRED_PDA_KEYS)
+        if missing_pdas:
+            errors.append(f"Missing required pdas: {', '.join(missing_pdas)}")
+        if extra_pdas:
+            errors.append(f"Unexpected pda fields: {', '.join(extra_pdas)}")
+        config_pda = _check_pubkey_or_hash(pdas.get("config"), "pdas.config", errors)
+        season_pda = _check_pubkey_or_hash(pdas.get("season"), "pdas.season", errors)
+        if config_pda is not None and season_pda is not None and config_pda == season_pda:
+            errors.append("pdas.config and pdas.season must be distinct")
+        if program_id is not None and config_pda is not None:
+            expected_config_pda, _ = derive_config_pda(program_id)
+            if config_pda != expected_config_pda:
+                errors.append(
+                    f"pdas.config mismatch: derived {expected_config_pda} for program {program_id}, got {config_pda}"
+                )
+        if (
+            program_id is not None
+            and season_pda is not None
+            and season_id_int is not None
+            and season_id_int >= 1
+        ):
+            expected_season_pda, _ = derive_season_pda(program_id, season_id_int)
+            if season_pda != expected_season_pda:
+                errors.append(
+                    f"pdas.season mismatch: derived {expected_season_pda} for season {season_id_int}, got {season_pda}"
+                )
 
     # Limits.
     limits = manifest.get("limits")
@@ -508,20 +562,37 @@ def verify_observed_cluster_state(
     observed: dict[str, Any],
     *,
     allow_localnet: bool = False,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
+    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
 ) -> dict[str, Any]:
-    """Compare a validated manifest against observed cluster/program/config state (fixture or read-only).
+    """Compare a validated manifest against observed cluster/program/config/season state.
 
-    Fails closed on any genesis, program, upgrade authority, or on-chain Config PDA role mismatch.
+    Fails closed on any genesis, program, executable flag, deployed binary SHA-256,
+    upgrade authority, Config PDA owner/address/role, commitment, or IDL mismatch.
+    Accepts on-chain all-ones default pubkey for unset `pending_admin`.
     """
-    manifest_check = validate_manifest(manifest, allow_localnet=allow_localnet)
+    manifest_check = validate_manifest(
+        manifest,
+        allow_localnet=allow_localnet,
+        expected_program_id=expected_program_id,
+        expected_idl_sha256=expected_idl_sha256,
+    )
     errors = list(manifest_check["errors"])
 
     if not isinstance(observed, dict):
         errors.append("Observed cluster state must be a JSON object")
         return {"ok": False, "errors": errors}
 
+    commitment = observed.get("commitment")
+    if commitment is not None and commitment != "finalized":
+        errors.append(
+            f"Observed state commitment must be 'finalized', got {commitment!r}"
+        )
+
     obs_genesis = observed.get("genesis_hash")
-    if obs_genesis == MAINNET_GENESIS_HASH or obs_genesis in FORBIDDEN_GENESIS_HASHES:
+    if not is_valid_32_byte_base58(obs_genesis):
+        errors.append(f"Observed genesis_hash is not a valid 32-byte base58 hash: {obs_genesis!r}")
+    elif obs_genesis == MAINNET_GENESIS_HASH or obs_genesis in FORBIDDEN_GENESIS_HASHES:
         errors.append(f"Observed cluster genesis_hash '{obs_genesis}' is forbidden (mainnet/testnet)")
     elif obs_genesis != manifest.get("genesis_hash"):
         errors.append(
@@ -536,6 +607,15 @@ def verify_observed_cluster_state(
     if observed.get("program_executable") is not True:
         errors.append("Observed program account is not marked executable")
 
+    obs_bin_sha = observed.get("program_binary_sha256")
+    if not isinstance(obs_bin_sha, str) or not HEX_SHA256_RE.fullmatch(obs_bin_sha):
+        errors.append("Observed program_binary_sha256 is missing or not a valid SHA-256 hex digest")
+    elif obs_bin_sha != manifest.get("binary_sha256"):
+        errors.append(
+            f"Observed program_binary_sha256 mismatch: manifest={manifest.get('binary_sha256')!r}, "
+            f"observed={obs_bin_sha!r}"
+        )
+
     expected_auth = manifest.get("authorities") or {}
     if observed.get("upgrade_authority") != expected_auth.get("upgrade_authority"):
         errors.append(
@@ -547,6 +627,11 @@ def verify_observed_cluster_state(
     if not isinstance(obs_config, dict):
         errors.append("Observed on-chain config state is missing")
     else:
+        if obs_config.get("owner") != manifest.get("program_id"):
+            errors.append(
+                f"Observed config account owner mismatch: expected program {manifest.get('program_id')!r}, "
+                f"got {obs_config.get('owner')!r}"
+            )
         if obs_config.get("address") != (manifest.get("pdas") or {}).get("config"):
             errors.append("Observed config PDA address does not match manifest.pdas.config")
         if obs_config.get("genesis_hash") != manifest.get("genesis_hash"):
@@ -557,7 +642,9 @@ def verify_observed_cluster_state(
                     f"Observed Config.{role} mismatch: manifest={expected_auth.get(role)!r}, "
                     f"observed={obs_config.get(role)!r}"
                 )
-        if obs_config.get("pending_admin") != expected_auth.get("pending_admin"):
+        expected_pending = _normalize_optional_pubkey(expected_auth.get("pending_admin"))
+        observed_pending = _normalize_optional_pubkey(obs_config.get("pending_admin"))
+        if observed_pending != expected_pending:
             errors.append(
                 f"Observed Config.pending_admin mismatch: manifest={expected_auth.get('pending_admin')!r}, "
                 f"observed={obs_config.get('pending_admin')!r}"
@@ -568,5 +655,20 @@ def verify_observed_cluster_state(
             f"Observed idl_sha256 mismatch: manifest={manifest.get('idl_sha256')!r}, "
             f"observed={observed.get('idl_sha256')!r}"
         )
+
+    obs_season = observed.get("season")
+    if obs_season is not None:
+        if not isinstance(obs_season, dict):
+            errors.append("Observed season state must be a JSON object")
+        else:
+            if obs_season.get("owner") != manifest.get("program_id"):
+                errors.append(
+                    f"Observed season account owner mismatch: expected {manifest.get('program_id')!r}, "
+                    f"got {obs_season.get('owner')!r}"
+                )
+            if obs_season.get("address") != (manifest.get("pdas") or {}).get("season"):
+                errors.append("Observed season PDA address does not match manifest.pdas.season")
+            if obs_season.get("season_id") != (manifest.get("season") or {}).get("season_id"):
+                errors.append("Observed season_id does not match manifest.season.season_id")
 
     return {"ok": len(errors) == 0, "errors": errors}
