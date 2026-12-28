@@ -1,0 +1,25 @@
+# A separate workspace: the simulator's dependencies must not reach the lockfile
+# that the on-chain build uses.
+[workspace]
+
+[package]
+name = "program-tests"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+anchor-lang = "0.32.3"
+litesvm = "=0.13.1"
+scout_game = { path = "..", features = ["no-entrypoint"] }
+solana-account = "3.4"
+solana-address = "2"
+solana-clock = "3"
+solana-instruction = "3"
+solana-keypair = "3.1"
+solana-message = "3"
+solana-signer = "3"
+solana-transaction = "3"
