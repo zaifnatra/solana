@@ -38,6 +38,7 @@ from .constants import (
     REQUIRED_ACCOUNTS_V1,
     REQUIRED_EVENTS_V1,
     REQUIRED_INSTRUCTIONS_V1,
+    RETIRED_DEVNET_GENESIS_HASHES,
     U64_MAX,
 )
 from .pda import b58decode_32, derive_config_pda, derive_season_pda, is_valid_32_byte_base58
@@ -352,8 +353,13 @@ def validate_manifest(
             errors.append(
                 f"Localnet manifest must use a loopback http://127.0.0.1:<port> or http://localhost:<port> RPC URL, got {rpc_url!r}"
             )
-        if valid_genesis == DEVNET_GENESIS_HASH:
-            errors.append("Localnet manifest must not reuse the public devnet genesis hash")
+        retired_devnet = RETIRED_DEVNET_GENESIS_HASHES | set(
+            allowed_retired_devnet_genesis_hashes or ()
+        )
+        if valid_genesis == DEVNET_GENESIS_HASH or valid_genesis in retired_devnet:
+            errors.append(
+                "Localnet manifest must not reuse a current or retired public devnet genesis hash"
+            )
 
     program_id = _check_pubkey_or_hash(manifest.get("program_id"), "program_id", errors)
     if (
@@ -583,6 +589,9 @@ def verify_observed_cluster_state(
         expected_idl_sha256=expected_idl_sha256,
     )
     errors = list(manifest_check["errors"])
+
+    if not isinstance(manifest, dict):
+        return {"ok": False, "errors": errors}
 
     if not isinstance(observed, dict):
         errors.append("Observed cluster state must be a JSON object")

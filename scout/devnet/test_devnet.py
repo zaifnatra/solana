@@ -186,6 +186,16 @@ class ManifestValidationTests(unittest.TestCase):
             bad[field] = val
             self.assertFalse(validate_manifest(bad, allow_localnet=True)["ok"])
 
+        # Retired Devnet genesis hashes are also refused for localnet manifests
+        retired_gen = m["genesis_hash"]
+        self.assertFalse(
+            validate_manifest(
+                m,
+                allow_localnet=True,
+                allowed_retired_devnet_genesis_hashes={retired_gen},
+            )["ok"]
+        )
+
     def test_rejects_authority_collisions_and_legacy_program_id(self):
         m = copy.deepcopy(self.manifest)
         m["authorities"]["approver"] = m["authorities"]["admin"]
@@ -821,13 +831,33 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(code, 1, f"Expected exit 1 for {name}")
                 self.assertFalse(out["ok"], f"Expected ok=False for {name}")
 
-            # Non-object manifest in triage must return clean JSON exit 1 (no traceback)
+            # Non-object manifest in triage, verify-observed, and check-rollback returns clean JSON exit 1
             bad_man_path = tmp_dir / "bad_manifest.json"
             bad_man_path.write_text('["not", "a", "dict"]', encoding="utf-8")
             code, out = self._run_cli(["triage", "--manifest", str(bad_man_path), "--observed", o1])
             self.assertEqual(code, 1)
             self.assertFalse(out["ok"])
             self.assertEqual(out["classification"], "invalid_manifest")
+
+            code, out = self._run_cli(
+                ["verify-observed", "--manifest", str(bad_man_path), "--observed", o1]
+            )
+            self.assertEqual(code, 1)
+            self.assertFalse(out["ok"])
+
+            code, out = self._run_cli(
+                [
+                    "check-rollback",
+                    "--manifest",
+                    str(bad_man_path),
+                    "--snapshot",
+                    s1,
+                    "--observed",
+                    o1,
+                ]
+            )
+            self.assertEqual(code, 1)
+            self.assertFalse(out["ok"])
 
             # verify-observed --pre-season allows omitted season while default rejects it
             obs_pre_path = tmp_dir / "obs_pre.json"

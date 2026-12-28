@@ -556,32 +556,6 @@ def verify_rollback_posture(
         )
 
     # Prove on-chain enrollment_paused & buys_paused at finalized commitment (not just manifest intent).
-    if not isinstance(manifest, dict):
-        return {
-            "classification": "invalid_manifest",
-            "action": "abort_fail_closed",
-            "auto_remint_allowed": False,
-            "reset_confirmed": False,
-            "operator_approval_required": True,
-            "reasons": ["Manifest must be a JSON object"],
-        }
-
-    man_check = validate_manifest(
-        manifest,
-        allow_localnet=allow_localnet,
-        expected_program_id=expected_program_id,
-        expected_idl_sha256=expected_idl_sha256,
-    )
-    if not man_check["ok"]:
-        return {
-            "classification": "invalid_manifest",
-            "action": "abort_fail_closed",
-            "auto_remint_allowed": False,
-            "reset_confirmed": False,
-            "operator_approval_required": True,
-            "reasons": man_check["errors"],
-        }
-
     if not isinstance(observed, dict):
         errors.append(
             "Rollback verification requires finalized observed on-chain season state proving enrollment_paused=true"
