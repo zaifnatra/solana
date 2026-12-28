@@ -26,7 +26,6 @@ BASE58 = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}\Z")
 
 
 def command(args, cwd=ROOT):
-    # Capture stderr too: CLI failures must not echo local credentials or secrets.
     result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False)
     if result.returncode:
         logs = STATE / "logs"
@@ -51,8 +50,6 @@ def keypath(value):
 
 
 def read_key(path):
-    # A Solana keypair file is 64 bytes encoded as a JSON array. Validate before
-    # passing any key material to tools; never print the file or its contents.
     if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise ValueError("Keypair files must be private: chmod 600 the local keypair files")
     if path.stat().st_size > 4096:
@@ -102,7 +99,6 @@ def pubkey(path):
 
 
 def assert_network(config):
-    # Explicit URL on every CLI command: never inherit `solana config` network.
     actual = command(["solana", "genesis-hash", "--url", config["rpc_url"]])
     if actual != GENESIS:
         raise ValueError("RPC genesis mismatch: refusing to use any network except devnet")

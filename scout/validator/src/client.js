@@ -1,4 +1,3 @@
-// IDL-driven local-validator client for the standalone scout_game program.
 import * as anchor from '@coral-xyz/anchor';
 import {
     Connection,
@@ -531,7 +530,6 @@ export function createGameClient({
             }
         }
 
-        // Single atomic RPC call so slot and every account come from one consistent point in time.
         const allAddrs = [
             seasonAddr,
             ...marketAddrs,

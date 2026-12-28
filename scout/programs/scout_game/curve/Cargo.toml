@@ -1,5 +1,3 @@
-# The engine's pricing file, compiled as is and never copied. It is a crate because
-# Anchor's IDL build cannot follow a `#[path]` module.
 [package]
 name = "curve"
 version = "0.0.0"

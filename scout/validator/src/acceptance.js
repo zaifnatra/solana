@@ -1,13 +1,9 @@
-// Real local-validator acceptance suite for the standalone scout_game program.
-// Exercises two players, signup, replay, two startups, capped buys, partial and
-// full sells, invalid accounts, expiry, supply, fee sink, and deterministic snapshots.
 import assert from 'node:assert/strict';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { INITIAL_GRANT, quoteBuy, quoteSell } from './curve.js';
 import { enrollmentPda, marketPda, playerPda, positionPda, seasonPda } from './pda.js';
 import { canonicalizeSnapshot, validateSnapshot } from './snapshot.js';
 
-// Mainnet-beta genesis hash (must be refused by initialize_config).
 const MAINNET_GENESIS_HASH = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
 
 export async function runAcceptance(client) {
@@ -25,16 +21,12 @@ export async function runAcceptance(client) {
         return res;
     };
 
-    // Verify local cluster genesis BEFORE any airdrop or transaction.
     const genesis = await client.genesisHashBytes();
     const mainnetBytes = Array.from(new PublicKey(MAINNET_GENESIS_HASH).toBytes());
 
     assert.equal(await client.programDeployed(), true, 'scout_game program is not deployed');
     checks.programDeployed = true;
 
-    // Fund isolated fee payer, upgrade authority, and stranger (so unauthorized
-    // initialize_config reaches Anchor's authority constraint rather than rent failure).
-    // Players (alice, bob) remain at 0 SOL.
     await client.fund(client.payer.publicKey, 10);
     await client.fund(client.upgradeAuthority.publicKey, 5);
 
@@ -43,7 +35,6 @@ export async function runAcceptance(client) {
     const stranger = Keypair.generate();
     await client.fund(stranger.publicKey, 5);
 
-    // 1. Cluster & authority guards on initialize_config
     const mainnetInit = record(
         await client.initializeConfig({ genesisHash: mainnetBytes }),
     );
@@ -66,12 +57,10 @@ export async function runAcceptance(client) {
     );
     checks.configInitialized = true;
 
-    // Verify stored genesis hash matches validator getGenesisHash
     const configAcc = await client.fetchConfig();
     assert.deepEqual(Array.from(configAcc.genesisHash), genesis.bytes);
     checks.genesisHashVerified = true;
 
-    // 2. Season creation & authority
     const now = await client.chainTime();
     const seasonId = 1n;
     const otherSeasonId = 2n;
@@ -109,7 +98,6 @@ export async function runAcceptance(client) {
     assert.equal(seasonOk.ok, true, `createSeason failed: ${seasonOk.error}`);
     checks.seasonCreated = true;
 
-    // Create a second season for cross-season invalid-account checks
     const season2Ok = record(
         await client.createSeason({
             seasonId: otherSeasonId,
@@ -119,7 +107,6 @@ export async function runAcceptance(client) {
     );
     assert.equal(season2Ok.ok, true, `createSeason(2) failed: ${season2Ok.error}`);
 
-    // 3. Two startups registered by authorized approver
     const startupA = 'startup-alpha-v1';
     const startupB = 'startup-beta-v1';
 
@@ -146,7 +133,6 @@ export async function runAcceptance(client) {
     assert.equal(regB.ok, true, `registerMarket(B) failed: ${regB.error}`);
     checks.twoStartupsRegistered = true;
 
-    // 4. Two players enroll (10,000 whole credits = 10,000,000,000 microcredits once) + replay protection
     const enrollBadSigner = record(
         await client.enroll({
             seasonId,
@@ -172,7 +158,6 @@ export async function runAcceptance(client) {
         'Expected PlayerEnrolled event',
     );
 
-    // Replay: same wallet cannot enroll again with a new enrollment_id (SystemProgram AccountAlreadyInUse = Custom(0))
     const replayWallet = record(
         await client.enroll({
             seasonId,
@@ -184,7 +169,6 @@ export async function runAcceptance(client) {
     assert.equal(replayWallet.error, 'Custom(0)', `Expected Custom(0), got ${replayWallet.error}`);
     checks.rejectsDuplicateWalletEnroll = true;
 
-    // Replay: different wallet cannot reuse alice's enrollment_id (SystemProgram AccountAlreadyInUse = Custom(0))
     const replayEnrollmentId = record(
         await client.enroll({
             seasonId,
@@ -206,7 +190,6 @@ export async function runAcceptance(client) {
     assert.equal(enrollBob.ok, true, `enroll(bob) failed: ${enrollBob.error}`);
     checks.twoPlayersEnrolled = true;
 
-    // Helper to watch all core season accounts for byte-for-byte immutability on rejected tx
     const season1Pk = seasonPda(client.programId, seasonId);
     const season2Pk = seasonPda(client.programId, otherSeasonId);
     const marketAPk = marketPda(client.programId, season1Pk, startupA);
@@ -259,7 +242,6 @@ export async function runAcceptance(client) {
     assert.equal(snapAfterEnroll.season.feeSink, '0');
     checks.initialConservation = true;
 
-    // 5. Unopened market blocks buys, then approver opens both startups
     const freshExpiry = async () => (await client.chainTime()) + 30;
     const vecBuy1 = quoteBuy(0n, 1n);
 
@@ -288,14 +270,13 @@ export async function runAcceptance(client) {
     );
     checks.marketsOpened = true;
 
-    // 6. Golden vector: buy 1 at supply 0 (debit 525,000), sell 1 back (receipt 475,000), fee sink = 50,000
     const buy1 = record(
         await client.buy({
             seasonId,
             walletKp: alice,
             startupId: startupA,
             amount: 1,
-            maxDebit: vecBuy1.total, // exact limit equality must pass
+            maxDebit: vecBuy1.total,
             expiresAt: await freshExpiry(),
             sequence: 1,
         }),
@@ -313,7 +294,7 @@ export async function runAcceptance(client) {
             walletKp: alice,
             startupId: startupA,
             amount: 1,
-            minReceipt: vecSell1.net, // exact limit equality must pass
+            minReceipt: vecSell1.net,
             expiresAt: await freshExpiry(),
             sequence: 2,
         }),
@@ -326,7 +307,6 @@ export async function runAcceptance(client) {
     assert.equal(snapAfterVector.season.feeSink, '50000');
     checks.goldenVectorExact = true;
 
-    // 7. Capped buys, competing order slippage, and two-startup activity
     const qA10 = quoteBuy(0n, 10n);
     assert.equal(
         record(
@@ -343,7 +323,6 @@ export async function runAcceptance(client) {
         true,
     );
 
-    // Bob quotes 5 at supply 10, but Alice front-runs with 2 (supply -> 12)
     const staleBobQuote = quoteBuy(10n, 5n);
     const qA2 = quoteBuy(10n, 2n);
     assert.equal(
@@ -376,7 +355,6 @@ export async function runAcceptance(client) {
         'PriceLimitExceeded',
     );
 
-    // Bob re-quotes at supply 12 and buys 5 (supply -> 17)
     const freshBobQuote = quoteBuy(12n, 5n);
     assert.equal(
         record(
@@ -393,7 +371,6 @@ export async function runAcceptance(client) {
         true,
     );
 
-    // Supply cap check on startup A (maxSupply = 20, current = 17): buy 4 must fail, buy 3 must pass
     const qOverCap = quoteBuy(17n, 4n);
     await assertRejectedUnchanged(
         'rejectsBuyAboveSupplyCap',
@@ -427,7 +404,6 @@ export async function runAcceptance(client) {
     );
     checks.cappedBuysVerified = true;
 
-    // Both players also buy startup B
     const qB8 = quoteBuy(0n, 8n);
     assert.equal(
         record(
@@ -460,7 +436,6 @@ export async function runAcceptance(client) {
     );
     await assertSnapshotClean('afterTwoStartupBuys');
 
-    // 8. Replay (stale/future sequence), expiry, zero, oversized, over-sell, 1-unit slippage
     const qB1 = quoteBuy(14n, 1n);
     await assertRejectedUnchanged(
         'rejectsStaleSequence',
@@ -472,7 +447,7 @@ export async function runAcceptance(client) {
                 amount: 1,
                 maxDebit: qB1.total,
                 expiresAt: await freshExpiry(),
-                sequence: 5, // already used; next is 6
+                sequence: 5,
             }),
         'StaleSequence',
     );
@@ -487,7 +462,7 @@ export async function runAcceptance(client) {
                 amount: 1,
                 maxDebit: qB1.total,
                 expiresAt: await freshExpiry(),
-                sequence: 7, // skipped 6
+                sequence: 7,
             }),
         'StaleSequence',
     );
@@ -590,7 +565,7 @@ export async function runAcceptance(client) {
                 seasonId,
                 walletKp: bob,
                 startupId: startupB,
-                amount: 7, // bob only holds 6
+                amount: 7,
                 minReceipt: 0n,
                 expiresAt: await freshExpiry(),
                 sequence: 4,
@@ -598,7 +573,6 @@ export async function runAcceptance(client) {
         'InsufficientUnits',
     );
 
-    // 9. Invalid account substitutions (wrong position, wrong player, wrong season)
     await assertRejectedUnchanged(
         'rejectsWrongPositionMarket',
         async () =>
@@ -654,7 +628,6 @@ export async function runAcceptance(client) {
         'ConstraintSeeds',
     );
 
-    // 10. Pause buys & enrollment + close market + lower cap: buys & enroll blocked, partial & full sells MUST succeed
     assert.equal(
         record(await client.setSeasonPauses({ seasonId, enrollmentPaused: true, buysPaused: true })).ok,
         true,
@@ -690,7 +663,6 @@ export async function runAcceptance(client) {
         true,
     );
 
-    // Partial sell of startup A by alice (holds 12 -> sells 4 -> holds 8; supply 20 -> 16)
     const sA4 = quoteSell(20n, 4n);
     assert.equal(
         record(
@@ -709,7 +681,6 @@ export async function runAcceptance(client) {
     await assertSnapshotClean('afterPartialSellWhilePaused');
     checks.partialSellWhilePaused = true;
 
-    // Full exit of startup A by alice (8 units, supply 16 -> 8) and bob (8 units, supply 8 -> 0)
     const sA8a = quoteSell(16n, 8n);
     assert.equal(
         record(
@@ -741,7 +712,6 @@ export async function runAcceptance(client) {
         true,
     );
 
-    // Full exit of startup B by alice (8 units, supply 14 -> 6) and bob (6 units, supply 6 -> 0)
     const sB8 = quoteSell(14n, 8n);
     assert.equal(
         record(
@@ -774,7 +744,6 @@ export async function runAcceptance(client) {
     );
     checks.fullExitWhilePausedAndClosed = true;
 
-    // 11. Short-lived season 3: after season ends, buy fails (SeasonNotActive) while sell succeeds
     const shortSeasonId = 3n;
     const tShort = await client.chainTime();
     const shortEndsAt = tShort + 6;
@@ -807,7 +776,6 @@ export async function runAcceptance(client) {
         }),
     );
     assert.equal(shortBuyRes.ok, true, `Short-season buy failed: ${shortBuyRes.error}`);
-    // Wait for chain clock to advance past shortEndsAt
     for (let i = 0; i < 50; i++) {
         if ((await client.chainTime()) >= shortEndsAt) break;
         await new Promise((resolve) => setTimeout(resolve, 250));
@@ -850,12 +818,10 @@ export async function runAcceptance(client) {
     assert.equal(snapS3.conservation.ok, true, snapS3.conservation.errors.join('; '));
     checks.sellAfterSeasonEnds = true;
 
-    // 12. Final deterministic snapshot & conservation check for season 1
     const finalSnapshot = await assertSnapshotClean('final');
     const repeatSnapshot = await assertSnapshotClean('finalRepeat');
     assert.equal(validateSnapshot(finalSnapshot).ok, true, 'finalSnapshot failed strict validateSnapshot');
     assert.equal(validateSnapshot(repeatSnapshot).ok, true, 'repeatSnapshot failed strict validateSnapshot');
-    // Compare exact canonical SHA-256 hashes for identical state (aligning slot only if validator advanced between reads)
     const repeatAtSameSlot = canonicalizeSnapshot({
         ...repeatSnapshot,
         slot: finalSnapshot.slot,

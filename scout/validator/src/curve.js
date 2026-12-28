@@ -1,8 +1,3 @@
-// Pure integer bonding-curve math in microcredits, matching
-// engine/programs/sol_proj/src/curve.rs unchanged.
-//
-// 1 credit = 1,000,000 microcredits.
-// Initial grant = 10,000 whole credits = 10,000,000,000 microcredits.
 
 export const MICROCREDITS_PER_CREDIT = 1_000_000n;
 export const INITIAL_GRANT = 10_000_000_000n;

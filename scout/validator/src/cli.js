@@ -1,5 +1,3 @@
-// CLI entrypoint for the Scout local-validator acceptance harness.
-// Usage: node src/cli.js --rpc-url http://127.0.0.1:18899 --idl <path> --upgrade-authority-keypair <path> [--vectors <path>] [--snapshot-out <path>]
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -130,7 +128,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         upgradeAuthority,
     });
 
-    // Fail closed on public clusters BEFORE any airdrop or transaction.
     const liveGenesis = await client.connection.getGenesisHash();
     assertLocalGenesisHash(liveGenesis);
 

@@ -98,7 +98,6 @@ REQUIRED_LIMIT_KEYS = frozenset(
     }
 )
 
-# Forbidden secret-like keys that must never appear in a public manifest.
 SECRET_KEY_SUBSTRINGS = (
     "secret",
     "private",
@@ -387,7 +386,6 @@ def validate_manifest(
 
     binary_sha256 = _check_sha256(manifest.get("binary_sha256"), "binary_sha256", errors)
 
-    # Authorities: strict separation of upgrade_authority, admin, approver, enroller, fee_sponsor.
     authorities = manifest.get("authorities")
     if not isinstance(authorities, dict):
         errors.append("authorities must be a JSON object")
@@ -434,7 +432,6 @@ def validate_manifest(
             else:
                 seen_roles[val] = role
 
-    # Season metadata (parse before PDAs so we can derive the exact season PDA).
     season = manifest.get("season")
     season_id_int: int | None = None
     if not isinstance(season, dict):
@@ -464,7 +461,6 @@ def validate_manifest(
         if not isinstance(season.get("buys_paused"), bool):
             errors.append("season.buys_paused must be a boolean")
 
-    # PDAs: canonical 32-byte base58 AND cryptographically derived from program_id and season_id.
     pdas = manifest.get("pdas")
     if not isinstance(pdas, dict):
         errors.append("pdas must be a JSON object")
@@ -498,7 +494,6 @@ def validate_manifest(
                     f"pdas.season mismatch: derived {expected_season_pda} for season {season_id_int}, got {season_pda}"
                 )
 
-    # Limits.
     limits = manifest.get("limits")
     if not isinstance(limits, dict):
         errors.append("limits must be a JSON object")
@@ -529,7 +524,6 @@ def validate_manifest(
                 f"limits.max_order_lifetime_secs must equal {MAX_ORDER_LIFETIME_SECS}, got {lifetime}"
             )
 
-    # Optional on-disk IDL verification.
     if idl_path is not None:
         if not idl_path.is_file():
             errors.append(f"IDL file not found: {idl_path}")
@@ -548,7 +542,6 @@ def validate_manifest(
                 )
                 errors.extend(idl_result["errors"])
 
-    # Optional on-disk binary digest verification.
     if binary_path is not None:
         if not binary_path.is_file() or binary_path.stat().st_size == 0:
             errors.append(f"Program binary file missing or empty: {binary_path}")

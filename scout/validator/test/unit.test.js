@@ -48,10 +48,10 @@ import {
 } from '../src/pda.js';
 
 function makeValidRawSnapshot() {
-    const b1 = quoteBuy(0n, 5n); // startup A, alice buys 5
-    const b2 = quoteBuy(5n, 3n); // startup A, bob buys 3 -> supply 8
-    const b3 = quoteBuy(0n, 4n); // startup B, bob buys 4 -> supply 4
-    const s1 = quoteSell(8n, 2n); // startup A, alice sells 2 -> supply 6
+    const b1 = quoteBuy(0n, 5n);
+    const b2 = quoteBuy(5n, 3n);
+    const b3 = quoteBuy(0n, 4n);
+    const s1 = quoteSell(8n, 2n);
 
     const aliceBalance = INITIAL_GRANT - b1.total + s1.net;
     const bobBalance = INITIAL_GRANT - b2.total - b3.total;
@@ -62,7 +62,7 @@ function makeValidRawSnapshot() {
     return {
         cluster: 'localnet',
         genesisHash: 'GenesisHash111111111111111111111111111111111',
-        slot: '18446744073709551615', // u64::MAX preserved as decimal string
+        slot: '18446744073709551615',
         programId: 'HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU',
         idlSha256: 'a'.repeat(64),
         season: {
@@ -155,14 +155,12 @@ test('canonicalizeSnapshot preserves u64 slot string, ASCII order, and determini
     assert.equal(typeof snap1.slot, 'string');
     assert.equal(snap1.conservation.ok, true, snap1.conservation.errors.join('; '));
 
-    // Stable ASCII order: uppercase 'S' (83) sorts before lowercase 's' (115).
     assert.equal(asciiCompare('B', 'a'), -1);
     assert.equal(snap1.markets[0].startupId, 'Startup-A');
     assert.equal(snap1.markets[1].startupId, 'startup-b');
     assert.equal(snap1.players[0].signer, 'Alice-signer');
     assert.equal(snap1.players[1].signer, 'bob-signer');
 
-    // Reordering input arrays produces the exact same canonical SHA-256 digest.
     const snap2 = canonicalizeSnapshot({
         ...raw,
         markets: [...raw.markets].reverse(),
@@ -174,7 +172,6 @@ test('canonicalizeSnapshot preserves u64 slot string, ASCII order, and determini
     const validated = validateSnapshot(snap1);
     assert.equal(validated.ok, true, validated.errors.join('; '));
 
-    // Tampered hash fails closed.
     const tampered = validateSnapshot({ ...snap1, snapshotSha256: '0'.repeat(64) });
     assert.equal(tampered.ok, false);
     assert.ok(tampered.errors.some((e) => e.includes('snapshotSha256 mismatch')));
@@ -194,25 +191,21 @@ test('snapshot validation fails closed on missing required fields', () => {
 });
 
 test('snapshot validation rejects duplicate keys, orphan zero positions, and fee sink mismatch', () => {
-    // 1. Duplicate market key
     const dupMarket = makeValidRawSnapshot();
     dupMarket.markets.push({ ...dupMarket.markets[0], address: 'MarketDup' });
     assert.equal(verifyConservation(dupMarket).ok, false);
     assert.ok(verifyConservation(dupMarket).errors.some((e) => e.includes('Duplicate market startupId')));
 
-    // 2. Duplicate player key
     const dupPlayer = makeValidRawSnapshot();
     dupPlayer.players.push({ ...dupPlayer.players[0], address: 'PlayerDup' });
     assert.equal(verifyConservation(dupPlayer).ok, false);
     assert.ok(verifyConservation(dupPlayer).errors.some((e) => e.includes('Duplicate player signer')));
 
-    // 3. Duplicate position key
     const dupPos = makeValidRawSnapshot();
     dupPos.positions.push({ ...dupPos.positions[0], address: 'PosDup', quantity: 0n });
     assert.equal(verifyConservation(dupPos).ok, false);
     assert.ok(verifyConservation(dupPos).errors.some((e) => e.includes('Duplicate position key')));
 
-    // 4. Orphan position for unknown market EVEN WITH quantity = 0
     const orphanZeroMarket = makeValidRawSnapshot();
     orphanZeroMarket.positions.push({
         market: 'unknown-market',
@@ -224,7 +217,6 @@ test('snapshot validation rejects duplicate keys, orphan zero positions, and fee
     assert.equal(orphanMarketRes.ok, false);
     assert.ok(orphanMarketRes.errors.some((e) => e.includes('Orphan position for unknown market')));
 
-    // 5. Orphan position for unknown player EVEN WITH quantity = 0
     const orphanZeroPlayer = makeValidRawSnapshot();
     orphanZeroPlayer.positions.push({
         market: 'Startup-A',
@@ -236,14 +228,12 @@ test('snapshot validation rejects duplicate keys, orphan zero positions, and fee
     assert.equal(orphanPlayerRes.ok, false);
     assert.ok(orphanPlayerRes.errors.some((e) => e.includes('Orphan position for unknown player')));
 
-    // 6. Per-market fees sum mismatch against season.feeSink
     const badFees = makeValidRawSnapshot();
     badFees.markets[0].fees = badFees.markets[0].fees + 1n;
     const badFeesRes = verifyConservation(badFees);
     assert.equal(badFeesRes.ok, false);
     assert.ok(badFeesRes.errors.some((e) => e.includes('Fee sink mismatch')));
 
-    // 7. Season aggregate drift (available, reserve, players) fails closed
     const badAvail = makeValidRawSnapshot();
     badAvail.season.available = badAvail.season.available + 1n;
     assert.equal(verifyConservation(badAvail).ok, false);
@@ -384,7 +374,6 @@ test('run.sh check-ports refuses an occupied RPC or UDP gossip port with exit co
         await new Promise((resolve) => server.close(resolve));
     }
 
-    // Also verify UDP occupancy on gossip port fails closed with exit code 2.
     const udp = dgram.createSocket('udp4');
     await new Promise((resolve) => udp.bind(0, '0.0.0.0', resolve));
     const gossipPort = udp.address().port;
@@ -419,7 +408,6 @@ test('run.sh check-ports refuses an occupied RPC or UDP gossip port with exit co
         await new Promise((resolve) => udp.close(resolve));
     }
 
-    // Self-overlapping dynamic range fails closed before starting.
     await assert.rejects(
         () =>
             assertValidatorPortsFree({
@@ -435,7 +423,6 @@ test('run.sh check-ports refuses an occupied RPC or UDP gossip port with exit co
 
 test('validateSnapshot rejects incompatible earlier draft snapshot JSON', () => {
     const valid = canonicalizeSnapshot(makeValidRawSnapshot());
-    // Earlier draft omitted season.players/available/reserve and used numeric slot
     const legacyDraft = {
         ...valid,
         slot: 42,

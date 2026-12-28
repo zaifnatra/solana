@@ -460,7 +460,6 @@ def rehearse_season_reset(
                     f"archived slot ({prev_snapshot['slot']})"
                 )
 
-        # Fresh season must never auto-remint or carry over balances, positions, reserves, or fees.
         if len(next_snapshot["positions"]) != 0:
             errors.append(
                 f"Fresh season snapshot must have 0 carried-over positions, got {len(next_snapshot['positions'])}"
@@ -540,7 +539,6 @@ def verify_rollback_posture(
         if snapshot["season"].get("buysPaused") is not True:
             errors.append("Rollback posture requires snapshot.season.buysPaused=true")
 
-    # Enforce non-stale snapshot slot against manifest slot_high_water_mark.
     hwm_str = (manifest.get("season") or {}).get("slot_high_water_mark") if isinstance(manifest, dict) else None
     snap_slot_str = snapshot.get("slot") if isinstance(snapshot, dict) else None
     if (
@@ -555,7 +553,6 @@ def verify_rollback_posture(
             f"manifest slot_high_water_mark {hwm_str}"
         )
 
-    # Prove on-chain enrollment_paused & buys_paused at finalized commitment (not just manifest intent).
     if not isinstance(observed, dict):
         errors.append(
             "Rollback verification requires finalized observed on-chain season state proving enrollment_paused=true"

@@ -504,7 +504,6 @@ pub struct Buy<'info> {
         has_one = wallet @ GameError::Unauthorized
     )]
     pub player: Box<Account<'info, Player>>,
-    // Reuse is safe: a position is never closed, so it is only created once.
     #[account(
         init_if_needed,
         payer = payer,

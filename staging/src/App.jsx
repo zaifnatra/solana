@@ -6,7 +6,6 @@ import { createStaging, launch, prepare, runScenario } from './engine';
 const RPC_URL = import.meta.env.VITE_RPC_URL ?? 'http://127.0.0.1:8899';
 const BUYERS = 3;
 
-// Burner keys for localnet only. Stored so a reload keeps the same session.
 const toKp = (arr) => Keypair.fromSecretKey(Uint8Array.from(arr));
 const loadSession = () => {
     const raw = JSON.parse(localStorage.getItem('staging-session') ?? 'null');
@@ -27,7 +26,7 @@ export default function App() {
         [session],
     );
     const [deployed, setDeployed] = useState(null);
-    const [view, setView] = useState(null); // { supply, reserveExcess, platformFees, startupFees, holdings[] }
+    const [view, setView] = useState(null);
     const [log, setLog] = useState([]);
     const [busy, setBusy] = useState('');
     const [buyer, setBuyer] = useState(0);
@@ -39,7 +38,7 @@ export default function App() {
         setDeployed(await staging.programDeployed());
         if (!session) return setView(null);
         const st = await staging.state(session.artist.publicKey);
-        if (!st) { // ledger was reset: the stored session no longer exists
+        if (!st) {
             localStorage.removeItem('staging-session');
             return setSession(null);
         }

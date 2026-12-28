@@ -35,10 +35,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine
-          # Compiled dependencies from another toolchain version cannot be reused.
           key: ${{ steps.toolchain.outputs.cache-key }}
 
-      # rustup on the runner reads engine/rust-toolchain.toml and installs the pinned version.
       - name: Curve unit tests
         working-directory: engine
         run: cargo test
@@ -50,7 +48,6 @@ jobs:
         working-directory: staging
         run: npm ci
 
-      # Builds the program, starts a fresh validator, runs a seeded scenario, checks solvency.
       - name: End-to-end scenario
         working-directory: staging
         run: npm run e2e -- --trades 100

@@ -1,4 +1,3 @@
-// Loads and validates a generated Anchor IDL JSON file from disk.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 

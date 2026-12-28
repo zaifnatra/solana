@@ -72,7 +72,6 @@ test('reject changed client bytes, account order, permissions or program before 
 });
 
 test('the tolerant limit is the price after every competing order', () => {
-    // Supply 10, four buyers: the last one moves 13 to 14. Four sellers: the last moves 7 to 6.
     assert.equal(worstTotal('buy', 10, 4), 13_500_000n + 675_000n);
     assert.equal(worstTotal('sell', 10, 4), 6_500_000n - 325_000n);
     assert.equal(worstTotal('buy', 0, 1), 525_000n);

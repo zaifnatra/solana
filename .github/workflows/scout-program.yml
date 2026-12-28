@@ -1,4 +1,3 @@
-# Verification only: builds and tests the game program. Deploys and publishes nothing.
 name: Scout program
 
 on:

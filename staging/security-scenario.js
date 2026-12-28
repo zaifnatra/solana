@@ -1,5 +1,3 @@
-// Adversarial local-validator checks. The operator pays network fees so rejected
-// transactions can be checked for exact trader/reserve/mint state preservation.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as anchor from '@coral-xyz/anchor';
@@ -17,7 +15,6 @@ export async function runSecurityScenario(s) {
     const bob = Keypair.generate();
     const charlie = Keypair.generate();
     const checks = {};
-    // Before anything else: a stranger must not be able to claim a fresh deployment.
     await s.fund(s.operator.publicKey, 10);
     await s.fund(bob.publicKey, 10);
     if (!(await s.connection.getAccountInfo(s.config))) {
@@ -86,8 +83,6 @@ export async function runSecurityScenario(s) {
         await reject(`${side}ZeroQuantity`, () => s[side](alice, artist.publicKey, 0, { quote: fresh }), 'InvalidQuantity');
         await reject(`${side}OversizedQuantity`, () => s[side](alice, artist.publicKey, 10001, { quote: fresh }), 'InvalidQuantity');
     }
-    // These deliberately wrong account overrides must fail in the program even
-    // when a client or caller bypasses all frontend validation.
     await reject('wrongConfiguration', () => s.buy(alice, artist.publicKey, 1, {
         accounts: { config: market.profile },
     }), 'AccountDiscriminatorMismatch');
@@ -125,7 +120,6 @@ export async function runSecurityScenario(s) {
         quote: { totalLamports: '0', expiresAt: await s.chainTime() + 30 },
     }));
 
-    // A legacy client must fail closed rather than reach an unbounded handler.
     for (const side of ['buy', 'sell']) {
         const quote = await s.quote(side, artist.publicKey, 1);
         const method = side === 'buy' ? s.program.methods.buyTokenBounded : s.program.methods.sellTokenBounded;
@@ -144,9 +138,6 @@ export async function runSecurityScenario(s) {
         checks[`${side}LegacyInstructionRejected`] = true;
     }
 
-    // Force an actually submitted transaction to fail AFTER a valid buy. This
-    // exercises runtime rollback of reserve, fee, mint, counter and ATA creation;
-    // checking only a rejected preflight simulation would not prove this path.
     const before = await snapshot();
     const quote = await s.quote('buy', artist.publicKey, 1);
     const instruction = await s.program.methods.buyTokenBounded(new BN(1), new BN(quote.totalLamports), new BN(quote.expiresAt))
@@ -163,8 +154,6 @@ export async function runSecurityScenario(s) {
     assert.deepEqual(await snapshot(), before, 'failed transaction did not roll back its successful buy instruction');
     checks.atomicRollbackAfterBuy = true;
 
-    // Public SPL burns intentionally do NOT release reserve or lower the curve
-    // counter. Treat them as donations; preserve the existing redemption policy.
     const beforeBurn = await s.state(otherArtist.publicKey);
     const burnData = Buffer.alloc(9); burnData[0] = 8; burnData.writeBigUInt64LE(1n, 1);
     const burn = new TransactionInstruction({ programId: tokenProgram, data: burnData, keys: [
@@ -195,9 +184,6 @@ export async function runSecurityScenario(s) {
     assert.equal(trade.data.totalLamports.toString(), '52500000');
     checks.structuredTradeEvent = true;
 
-    // The market keeps the whole payment: the cost as reserve, the fee as two unpaid
-    // shares. Check the split on this one buy, so a settlement regression fails here
-    // and not only in the end-of-run totals.
     const { grossLamports, feeLamports, startupFeeLamports, totalLamports } = trade.data;
     assert.equal(
         grossLamports.add(feeLamports).toString(), totalLamports.toString(),
@@ -207,7 +193,6 @@ export async function runSecurityScenario(s) {
     assert.equal(startupFeeLamports.toString(), String(feeLamports.toNumber() / 2), 'the startup must earn half of the fee');
     checks.buyFeeSettlementSplit = true;
 
-    // An emergency stop must block buying and nothing else.
     const exact = async () => { const now = await s.state(artist.publicKey); assert.equal(now.reserveExcess, now.reserveOwed); };
     assert.equal((await s.setBuysPaused(true, s.guardian)).ok, true);
     await reject('pausedBuy', () => s.buy(alice, artist.publicKey, 1), 'BuysPaused');
@@ -216,7 +201,6 @@ export async function runSecurityScenario(s) {
     assert.equal((await s.setBuysPaused(false)).ok, true);
     checks.sellWhilePaused = true;
 
-    // A lower cap or a closed market must not trap holders either.
     assert.equal((await s.setMarket(artist.publicKey, { maxSupply: 5 })).ok, true);
     await reject('buyAboveMarketCap', () => s.buy(alice, artist.publicKey, 1), 'SupplyLimitExceeded');
     assert.equal((await s.sell(alice, artist.publicKey, 1)).ok, true, 'selling must work above the cap');
@@ -226,7 +210,6 @@ export async function runSecurityScenario(s) {
     assert.equal((await s.setMarket(artist.publicKey)).ok, true);
     checks.sellWhenCappedOrClosed = true;
 
-    // An unusable payout wallet may block its own payout, never a sale.
     const empty = Keypair.generate().publicKey;
     assert.equal((await s.setPayoutWallet(artist.publicKey, empty, artist)).ok, true);
     assert.equal((await s.updateConfig({ wallet: Keypair.generate().publicKey })).ok, true);
@@ -235,7 +218,6 @@ export async function runSecurityScenario(s) {
     checks.sellWithUnusableFeeWallets = true;
     await exact();
 
-    // The admin can recover a startup whose key was stolen. The thief is locked out.
     assert.equal((await s.setController(artist.publicKey, bob.publicKey, artist)).ok, true);
     assert.equal((await s.setController(artist.publicKey, charlie.publicKey, s.admin)).ok, true);
     await reject('replacedControllerCannotClaim', () => s.claimStartupFees(artist.publicKey, charlie.publicKey, bob), 'Unauthorized');
@@ -249,7 +231,6 @@ export async function runSecurityScenario(s) {
     await exact();
     checks.recoveredControllerIsPaid = true;
 
-    // Handing over the admin takes both keys and removes the old one.
     assert.equal((await s.proposeAdmin(alice.publicKey)).ok, true);
     assert.equal((await s.setBuysPaused(false)).ok, true, 'a proposal alone changes nothing');
     assert.equal((await s.acceptAdmin(alice)).ok, true);
