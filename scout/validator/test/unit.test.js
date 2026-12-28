@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 
 import {
     INITIAL_GRANT,
@@ -225,4 +227,30 @@ test('PDA derivation matches scout_game v1 seeds deterministically', () => {
     assert.notEqual(p1.toBase58(), e1.toBase58());
     assert.notEqual(posA.toBase58(), posB.toBase58());
 });
+
+test('run.sh check-ports refuses an occupied RPC port with exit code 2', async () => {
+    const validatorDir = dirname(dirname(fileURLToPath(import.meta.url)));
+    const runSh = join(validatorDir, 'run.sh');
+    const server = net.createServer();
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+
+    try {
+        assert.throws(
+            () =>
+                execFileSync(runSh, ['check-ports'], {
+                    env: {
+                        ...process.env,
+                        SCOUT_RPC_PORT: String(port),
+                        SCOUT_FAUCET_PORT: String(port + 100),
+                    },
+                    stdio: 'pipe',
+                }),
+            (err) => err.status === 2 && String(err.stderr).includes(String(port)),
+        );
+    } finally {
+        await new Promise((resolve) => server.close(resolve));
+    }
+});
+
 
