@@ -107,6 +107,11 @@ def main(argv: list[str] | None = None) -> int:
     p_obs.add_argument("--manifest", type=Path, required=True)
     p_obs.add_argument("--observed", type=Path, required=True)
     p_obs.add_argument("--allow-localnet", action="store_true")
+    p_obs.add_argument(
+        "--pre-season",
+        action="store_true",
+        help="Explicit opt-in when verifying cluster/config before create_season has run",
+    )
 
     p_tri = sub.add_parser("triage", help="Classify an observed cluster incident without reminting")
     p_tri.add_argument("--manifest", type=Path, required=True)
@@ -192,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                 _load_json(args.manifest),
                 _load_json(args.observed),
                 allow_localnet=args.allow_localnet,
+                require_season=not args.pre_season,
             )
         elif args.command == "triage":
             triage = classify_incident(

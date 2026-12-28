@@ -267,6 +267,7 @@ def validate_manifest(
     idl_path: Path | None = None,
     binary_path: Path | None = None,
     legacy_program_id: str | None = None,
+    allowed_retired_devnet_genesis_hashes: frozenset[str] | set[str] | None = None,
 ) -> dict[str, Any]:
     """Strictly validate a scout_game release manifest offline.
 
@@ -341,9 +342,11 @@ def validate_manifest(
                 f"Devnet manifest must use exact RPC URL '{DEVNET_RPC}', got {rpc_url!r}"
             )
         if valid_genesis is not None and valid_genesis != DEVNET_GENESIS_HASH:
-            errors.append(
-                f"Devnet genesis_hash mismatch: expected '{DEVNET_GENESIS_HASH}', got '{valid_genesis}'"
-            )
+            retired = allowed_retired_devnet_genesis_hashes or frozenset()
+            if valid_genesis not in retired or valid_genesis in FORBIDDEN_GENESIS_HASHES:
+                errors.append(
+                    f"Devnet genesis_hash mismatch: expected '{DEVNET_GENESIS_HASH}', got '{valid_genesis}'"
+                )
     elif cluster == LOCALNET_CLUSTER and allow_localnet:
         if not isinstance(rpc_url, str) or not LOOPBACK_RPC_RE.fullmatch(rpc_url):
             errors.append(
@@ -564,11 +567,13 @@ def verify_observed_cluster_state(
     allow_localnet: bool = False,
     expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
     expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
+    require_season: bool = True,
 ) -> dict[str, Any]:
     """Compare a validated manifest against observed cluster/program/config/season state.
 
-    Fails closed on any genesis, program, executable flag, deployed binary SHA-256,
-    upgrade authority, Config PDA owner/address/role, commitment, or IDL mismatch.
+    Fails closed on missing/non-finalized commitment, missing/stale slot, missing/mismatched
+    IDL SHA-256, genesis/program/binary/upgrade-authority/Config-owner/role mismatch, and
+    (unless `require_season=False` for explicit pre-season setup) missing/mismatched Season PDA.
     Accepts on-chain all-ones default pubkey for unset `pending_admin`.
     """
     manifest_check = validate_manifest(
@@ -584,9 +589,26 @@ def verify_observed_cluster_state(
         return {"ok": False, "errors": errors}
 
     commitment = observed.get("commitment")
-    if commitment is not None and commitment != "finalized":
+    if commitment != "finalized":
         errors.append(
-            f"Observed state commitment must be 'finalized', got {commitment!r}"
+            f"Observed state must specify commitment='finalized', got {commitment!r}"
+        )
+
+    hwm_str = (
+        (manifest.get("season") or {}).get("slot_high_water_mark")
+        if isinstance(manifest, dict)
+        else None
+    )
+    obs_slot = observed.get("slot")
+    if not isinstance(obs_slot, str) or not CANONICAL_U64_RE.fullmatch(obs_slot):
+        errors.append("Observed state must include canonical u64 string 'slot'")
+    elif (
+        isinstance(hwm_str, str)
+        and CANONICAL_U64_RE.fullmatch(hwm_str)
+        and int(obs_slot) < int(hwm_str)
+    ):
+        errors.append(
+            f"Stale observed state: slot {obs_slot} is below manifest slot_high_water_mark {hwm_str}"
         )
 
     obs_genesis = observed.get("genesis_hash")
@@ -614,6 +636,15 @@ def verify_observed_cluster_state(
         errors.append(
             f"Observed program_binary_sha256 mismatch: manifest={manifest.get('binary_sha256')!r}, "
             f"observed={obs_bin_sha!r}"
+        )
+
+    obs_idl_sha = observed.get("idl_sha256")
+    if not isinstance(obs_idl_sha, str) or not HEX_SHA256_RE.fullmatch(obs_idl_sha):
+        errors.append("Observed idl_sha256 is missing or not a valid SHA-256 hex digest")
+    elif obs_idl_sha != manifest.get("idl_sha256"):
+        errors.append(
+            f"Observed idl_sha256 mismatch: manifest={manifest.get('idl_sha256')!r}, "
+            f"observed={obs_idl_sha!r}"
         )
 
     expected_auth = manifest.get("authorities") or {}
@@ -650,25 +681,25 @@ def verify_observed_cluster_state(
                 f"observed={obs_config.get('pending_admin')!r}"
             )
 
-    if "idl_sha256" in observed and observed.get("idl_sha256") != manifest.get("idl_sha256"):
-        errors.append(
-            f"Observed idl_sha256 mismatch: manifest={manifest.get('idl_sha256')!r}, "
-            f"observed={observed.get('idl_sha256')!r}"
-        )
-
     obs_season = observed.get("season")
-    if obs_season is not None:
-        if not isinstance(obs_season, dict):
-            errors.append("Observed season state must be a JSON object")
-        else:
-            if obs_season.get("owner") != manifest.get("program_id"):
-                errors.append(
-                    f"Observed season account owner mismatch: expected {manifest.get('program_id')!r}, "
-                    f"got {obs_season.get('owner')!r}"
-                )
-            if obs_season.get("address") != (manifest.get("pdas") or {}).get("season"):
-                errors.append("Observed season PDA address does not match manifest.pdas.season")
-            if obs_season.get("season_id") != (manifest.get("season") or {}).get("season_id"):
-                errors.append("Observed season_id does not match manifest.season.season_id")
+    if obs_season is None:
+        if require_season:
+            errors.append("Observed on-chain season state is missing")
+    elif not isinstance(obs_season, dict):
+        errors.append("Observed season state must be a JSON object")
+    else:
+        if obs_season.get("owner") != manifest.get("program_id"):
+            errors.append(
+                f"Observed season account owner mismatch: expected {manifest.get('program_id')!r}, "
+                f"got {obs_season.get('owner')!r}"
+            )
+        if obs_season.get("address") != (manifest.get("pdas") or {}).get("season"):
+            errors.append("Observed season PDA address does not match manifest.pdas.season")
+        if obs_season.get("season_id") != (manifest.get("season") or {}).get("season_id"):
+            errors.append("Observed season_id does not match manifest.season.season_id")
+        if not isinstance(obs_season.get("enrollment_paused"), bool):
+            errors.append("Observed season.enrollment_paused must be a boolean")
+        if not isinstance(obs_season.get("buys_paused"), bool):
+            errors.append("Observed season.buys_paused must be a boolean")
 
     return {"ok": len(errors) == 0, "errors": errors}

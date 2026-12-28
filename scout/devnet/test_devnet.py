@@ -281,6 +281,11 @@ class ManifestValidationTests(unittest.TestCase):
 
         mutations = [
             lambda o: o.update(commitment="confirmed"),
+            lambda o: o.pop("commitment"),
+            lambda o: o.pop("slot"),
+            lambda o: o.update(slot="1"),
+            lambda o: o.pop("idl_sha256"),
+            lambda o: o.pop("season"),
             lambda o: o.update(genesis_hash=MAINNET_GENESIS_HASH),
             lambda o: o.update(genesis_hash="oops"),
             lambda o: o.update(program_id="9" * 44),
@@ -302,6 +307,24 @@ class ManifestValidationTests(unittest.TestCase):
             obs = copy.deepcopy(self.observed)
             mutate(obs)
             self.assertFalse(verify_observed_cluster_state(self.manifest, obs)["ok"])
+
+        # Removing all four (commitment, slot, idl_sha256, season) must fail closed in both verify-observed & triage
+        stripped = copy.deepcopy(self.observed)
+        for field in ("commitment", "slot", "idl_sha256", "season"):
+            stripped.pop(field)
+        self.assertFalse(verify_observed_cluster_state(self.manifest, stripped)["ok"])
+        self.assertEqual(
+            classify_incident(self.manifest, stripped)["classification"],
+            "program_or_authority_mismatch",
+        )
+
+        # Explicit pre-season opt-in permits missing season only when commitment, slot, and idl_sha256 are present
+        obs_pre = copy.deepcopy(self.observed)
+        obs_pre.pop("season")
+        self.assertFalse(verify_observed_cluster_state(self.manifest, obs_pre)["ok"])
+        self.assertTrue(
+            verify_observed_cluster_state(self.manifest, obs_pre, require_season=False)["ok"]
+        )
 
 
 class SnapshotSchemaV1Tests(unittest.TestCase):
@@ -453,6 +476,21 @@ class ResetAndRollbackRehearsalTests(unittest.TestCase):
         self.assertEqual(confirmed["classification"], "genesis_reset_confirmed")
         self.assertTrue(confirmed["reset_confirmed"])
         self.assertFalse(confirmed["auto_remint_allowed"])
+
+        # Invalid or non-object manifest must fail closed BEFORE confirming a reset
+        bad_manifest = copy.deepcopy(self.m1)
+        bad_manifest["program_id"] = "7" * 44
+        inv_man = classify_incident(
+            bad_manifest,
+            {"rpc_reachable": True, "genesis_hash": distinct_gen},
+            operator_confirmed_genesis=distinct_gen,
+        )
+        self.assertEqual(inv_man["classification"], "invalid_manifest")
+        self.assertFalse(inv_man["reset_confirmed"])
+
+        non_obj_man = classify_incident(["not", "an", "object"], self.obs1)
+        self.assertEqual(non_obj_man["classification"], "invalid_manifest")
+        self.assertFalse(non_obj_man["reset_confirmed"])
 
         healthy = classify_incident(self.m1, self.obs1)
         self.assertEqual(healthy["classification"], "healthy")
@@ -610,6 +648,79 @@ class ResetAndRollbackRehearsalTests(unittest.TestCase):
             )["ok"]
         )
 
+    def test_devnet_unplanned_reset_with_retired_devnet_genesis(self):
+        retired_devnet_genesis = "3C9v5SNLihKckTV3YX5Vd8tCX9Zy8DAkmeinc8dSiV7a"
+
+        m1_retired = copy.deepcopy(self.m1)
+        m1_retired["genesis_hash"] = retired_devnet_genesis
+        s1_running = canonicalize_snapshot(
+            {
+                **copy.deepcopy(self.s1),
+                "genesisHash": retired_devnet_genesis,
+                "season": {**self.s1["season"], "buysPaused": False},
+            }
+        )
+
+        # Standalone validate_manifest still rejects the retired Devnet genesis
+        self.assertFalse(validate_manifest(m1_retired)["ok"])
+
+        # Without grandfathered retired hash, Devnet reset fails closed
+        self.assertFalse(
+            rehearse_season_reset(
+                m1_retired,
+                s1_running,
+                self.m2,
+                self.s2,
+                reset_reason="cluster_genesis_reset",
+                unplanned_reset=True,
+                approved_changes={"genesis_hash"},
+            )["ok"]
+        )
+
+        # With reviewed retired Devnet genesis for prev_manifest ONLY, active target pinned to DEVNET_GENESIS_HASH passes
+        res = rehearse_season_reset(
+            m1_retired,
+            s1_running,
+            self.m2,
+            self.s2,
+            reset_reason="cluster_genesis_reset",
+            unplanned_reset=True,
+            approved_changes={"genesis_hash"},
+            retired_devnet_genesis_hashes={retired_devnet_genesis},
+        )
+        self.assertTrue(res["ok"], res["errors"])
+        self.assertEqual(res["archive_proof"]["status"], "archived_unplanned_reset_evidence")
+        self.assertEqual(res["archive_proof"]["genesis_hash"], retired_devnet_genesis)
+        self.assertFalse(res["archive_proof"]["live_on_chain"])
+        self.assertTrue(res["transition_summary"]["genesis_changed"])
+        self.assertTrue(verify_archive_proof(res["archive_proof"], s1_running)["ok"])
+
+        # Retired Devnet genesis must NEVER be accepted for next_manifest
+        m2_retired = copy.deepcopy(self.m2)
+        m2_retired["genesis_hash"] = retired_devnet_genesis
+        s2_retired = canonicalize_snapshot({**copy.deepcopy(self.s2), "genesisHash": retired_devnet_genesis})
+        self.assertFalse(
+            rehearse_season_reset(
+                self.m1,
+                self.s1,
+                m2_retired,
+                s2_retired,
+                reset_reason="cluster_genesis_reset",
+                unplanned_reset=True,
+                approved_changes={"genesis_hash"},
+                retired_devnet_genesis_hashes={retired_devnet_genesis},
+            )["ok"]
+        )
+
+        # Mainnet genesis is rejected even if mistakenly placed in retired_devnet_genesis_hashes
+        m1_main = copy.deepcopy(self.m1)
+        m1_main["genesis_hash"] = MAINNET_GENESIS_HASH
+        self.assertFalse(
+            validate_manifest(
+                m1_main, allowed_retired_devnet_genesis_hashes={MAINNET_GENESIS_HASH}
+            )["ok"]
+        )
+
     def test_rollback_proves_on_chain_enrollment_paused_and_rejects_stale_slots(self):
         res = verify_rollback_posture(self.m1, self.s1, self.obs1)
         self.assertTrue(res["ok"], res["errors"])
@@ -641,7 +752,13 @@ class ResetAndRollbackRehearsalTests(unittest.TestCase):
         obs_stale["slot"] = "1"
         res_obs_stale = verify_rollback_posture(self.m1, self.s1, obs_stale)
         self.assertFalse(res_obs_stale["ok"])
-        self.assertTrue(any("Stale observed rollback state" in e for e in res_obs_stale["errors"]))
+        self.assertTrue(any("Stale observed state" in e for e in res_obs_stale["errors"]))
+
+        # Snapshot slot much newer than observed slot must fail same-slot check
+        s1_newer = canonicalize_snapshot({**copy.deepcopy(self.s1), "slot": "311000050"})
+        res_mismatch = verify_rollback_posture(self.m1, s1_newer, self.obs1)
+        self.assertFalse(res_mismatch["ok"])
+        self.assertTrue(any("must match observed state slot" in e for e in res_mismatch["errors"]))
 
     def test_build_archive_rejects_slot_regression(self):
         m_high = copy.deepcopy(self.m1)
@@ -703,6 +820,28 @@ class CliTests(unittest.TestCase):
                 code, out = self._run_cli(["triage", "--manifest", m1, "--observed", str(p)])
                 self.assertEqual(code, 1, f"Expected exit 1 for {name}")
                 self.assertFalse(out["ok"], f"Expected ok=False for {name}")
+
+            # Non-object manifest in triage must return clean JSON exit 1 (no traceback)
+            bad_man_path = tmp_dir / "bad_manifest.json"
+            bad_man_path.write_text('["not", "a", "dict"]', encoding="utf-8")
+            code, out = self._run_cli(["triage", "--manifest", str(bad_man_path), "--observed", o1])
+            self.assertEqual(code, 1)
+            self.assertFalse(out["ok"])
+            self.assertEqual(out["classification"], "invalid_manifest")
+
+            # verify-observed --pre-season allows omitted season while default rejects it
+            obs_pre_path = tmp_dir / "obs_pre.json"
+            obs_pre_data = load_fixture("season-1-observed.v1.json")
+            obs_pre_data.pop("season")
+            obs_pre_path.write_text(json.dumps(obs_pre_data), encoding="utf-8")
+            code, out = self._run_cli(["verify-observed", "--manifest", m1, "--observed", str(obs_pre_path)])
+            self.assertEqual(code, 1)
+            self.assertFalse(out["ok"])
+            code, out = self._run_cli(
+                ["verify-observed", "--manifest", m1, "--observed", str(obs_pre_path), "--pre-season"]
+            )
+            self.assertEqual(code, 0)
+            self.assertTrue(out["ok"])
 
             archive_out = tmp_dir / "archive.json"
             code, out = self._run_cli(

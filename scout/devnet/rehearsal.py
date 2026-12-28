@@ -14,6 +14,7 @@ from .constants import (
     FROZEN_PROGRAM_ID_V1,
     INITIAL_GRANT,
     INITIAL_PLAYER_SEQUENCE,
+    RETIRED_DEVNET_GENESIS_HASHES,
 )
 from .manifest import (
     compute_manifest_sha256,
@@ -86,6 +87,32 @@ def classify_incident(
     - A single observation of a valid distinct genesis hash does NOT confirm a reset;
       it requires explicit `operator_confirmed_genesis` matching the observed 32-byte hash.
     """
+    if not isinstance(manifest, dict):
+        return {
+            "classification": "invalid_manifest",
+            "action": "abort_fail_closed",
+            "auto_remint_allowed": False,
+            "reset_confirmed": False,
+            "operator_approval_required": True,
+            "reasons": ["Manifest must be a JSON object"],
+        }
+
+    man_check = validate_manifest(
+        manifest,
+        allow_localnet=allow_localnet,
+        expected_program_id=expected_program_id,
+        expected_idl_sha256=expected_idl_sha256,
+    )
+    if not man_check["ok"]:
+        return {
+            "classification": "invalid_manifest",
+            "action": "abort_fail_closed",
+            "auto_remint_allowed": False,
+            "reset_confirmed": False,
+            "operator_approval_required": True,
+            "reasons": man_check["errors"],
+        }
+
     if not isinstance(observed, dict):
         return {
             "classification": "invalid_observation",
@@ -181,6 +208,7 @@ def classify_incident(
         allow_localnet=allow_localnet,
         expected_program_id=expected_program_id,
         expected_idl_sha256=expected_idl_sha256,
+        require_season=True,
     )
     if not check["ok"]:
         return {
@@ -211,6 +239,8 @@ def build_archive_proof(
     expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
     require_frozen: bool = True,
     unplanned_reset: bool = False,
+    allow_retired_devnet_genesis: bool = False,
+    retired_devnet_genesis_hashes: frozenset[str] | set[str] | None = None,
 ) -> dict[str, Any]:
     """Validate a season manifest + snapshot and emit a deterministic archived-evidence proof.
 
@@ -220,11 +250,21 @@ def build_archive_proof(
     finalized running snapshot with `status="archived_unplanned_reset_evidence"`
     (`archive_kind="pre_reset_running_snapshot"`). Both set `live_on_chain=False`.
     """
+    retired = (
+        (
+            retired_devnet_genesis_hashes
+            if retired_devnet_genesis_hashes is not None
+            else RETIRED_DEVNET_GENESIS_HASHES
+        )
+        if allow_retired_devnet_genesis
+        else None
+    )
     man_res = validate_manifest(
         manifest,
         allow_localnet=allow_localnet,
         expected_program_id=expected_program_id,
         expected_idl_sha256=expected_idl_sha256,
+        allowed_retired_devnet_genesis_hashes=retired,
     )
     snap_res = validate_snapshot_against_manifest(snapshot, manifest)
     errors = list(man_res["errors"]) + list(snap_res["errors"])
@@ -329,6 +369,7 @@ def rehearse_season_reset(
     expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
     unplanned_reset: bool = False,
     approved_changes: set[str] | frozenset[str] | None = None,
+    retired_devnet_genesis_hashes: frozenset[str] | set[str] | None = None,
 ) -> dict[str, Any]:
     """Rehearse archiving a season and transitioning to a fresh approved season offline.
 
@@ -363,6 +404,8 @@ def rehearse_season_reset(
         expected_idl_sha256=expected_idl_sha256,
         require_frozen=True,
         unplanned_reset=unplanned_reset,
+        allow_retired_devnet_genesis=(reset_reason == "cluster_genesis_reset"),
+        retired_devnet_genesis_hashes=retired_devnet_genesis_hashes,
     )
     if not archive_res["ok"]:
         errors.extend([f"prev: {e}" for e in archive_res["errors"]])
@@ -513,6 +556,32 @@ def verify_rollback_posture(
         )
 
     # Prove on-chain enrollment_paused & buys_paused at finalized commitment (not just manifest intent).
+    if not isinstance(manifest, dict):
+        return {
+            "classification": "invalid_manifest",
+            "action": "abort_fail_closed",
+            "auto_remint_allowed": False,
+            "reset_confirmed": False,
+            "operator_approval_required": True,
+            "reasons": ["Manifest must be a JSON object"],
+        }
+
+    man_check = validate_manifest(
+        manifest,
+        allow_localnet=allow_localnet,
+        expected_program_id=expected_program_id,
+        expected_idl_sha256=expected_idl_sha256,
+    )
+    if not man_check["ok"]:
+        return {
+            "classification": "invalid_manifest",
+            "action": "abort_fail_closed",
+            "auto_remint_allowed": False,
+            "reset_confirmed": False,
+            "operator_approval_required": True,
+            "reasons": man_check["errors"],
+        }
+
     if not isinstance(observed, dict):
         errors.append(
             "Rollback verification requires finalized observed on-chain season state proving enrollment_paused=true"
@@ -533,15 +602,15 @@ def verify_rollback_posture(
             )
 
         obs_slot = observed.get("slot")
-        if not isinstance(obs_slot, str) or not CANONICAL_U64_RE.fullmatch(obs_slot):
-            errors.append("Observed rollback state must include canonical u64 string 'slot'")
-        elif (
-            isinstance(hwm_str, str)
-            and CANONICAL_U64_RE.fullmatch(hwm_str)
-            and int(obs_slot) < int(hwm_str)
+        if (
+            isinstance(obs_slot, str)
+            and CANONICAL_U64_RE.fullmatch(obs_slot)
+            and isinstance(snap_slot_str, str)
+            and CANONICAL_U64_RE.fullmatch(snap_slot_str)
+            and obs_slot != snap_slot_str
         ):
             errors.append(
-                f"Stale observed rollback state: slot {obs_slot} is below manifest slot_high_water_mark {hwm_str}"
+                f"Rollback snapshot slot ({snap_slot_str}) must match observed state slot ({obs_slot})"
             )
 
         obs_season = observed.get("season")

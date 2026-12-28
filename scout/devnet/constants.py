@@ -14,6 +14,9 @@ ALLOWED_CLUSTERS = frozenset({DEVNET_CLUSTER, LOCALNET_CLUSTER})
 
 DEVNET_RPC = "https://api.devnet.solana.com"
 DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
+# Reviewed retired Devnet genesis hashes accepted ONLY for prior-season archive/reset validation,
+# never for active/target Devnet manifests. Updated via reviewed code change after a genuine Devnet reset.
+RETIRED_DEVNET_GENESIS_HASHES: frozenset[str] = frozenset()
 
 MAINNET_GENESIS_HASH = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
 TESTNET_GENESIS_HASH = "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
