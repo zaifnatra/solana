@@ -8,6 +8,20 @@ The Puul application — frontend, API service and production runtime — is
 maintained privately and is **not** in this repository. See
 [production ownership](docs/OPERATIONS.md).
 
+## Direction
+
+Puul is moving from coins to badges. People mint badges of the artists and startups they
+believe in, so they can flex that they were in the know before a creator blew up. Ratings
+and rankings are percentiles: the earlier someone is to different startups and artists, the
+higher they stand. Charts show both, so everyone can see how niche they are compared with
+others. There will be no coins to buy or sell. For tax reasons, badges can't be resold
+either.
+
+- Badges are not built yet. The engine and `scout/` still use coins, credits and a price
+  curve. Fix them, but add no trading features.
+- Do not build, rename or reword anything for badges without an issue that covers it.
+- A badge has no cash value. Never present it as an investment.
+
 ## Start here
 
 - [Development and troubleshooting](docs/DEVELOPMENT.md): prerequisites and commands.
