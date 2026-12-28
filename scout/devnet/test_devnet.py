@@ -320,6 +320,25 @@ class SnapshotSchemaV1Tests(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertTrue(any("Fee sink mismatch" in e for e in res["errors"]))
 
+        # Stored season counter mismatches (players, available, reserve)
+        s = copy.deepcopy(self.snapshot)
+        s["season"]["players"] = "99"
+        res = verify_conservation(s)
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("Season players count mismatch" in e for e in res["errors"]))
+
+        s = copy.deepcopy(self.snapshot)
+        s["season"]["available"] = "1"
+        res = verify_conservation(s)
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("Season available mismatch" in e for e in res["errors"]))
+
+        s = copy.deepcopy(self.snapshot)
+        s["season"]["reserve"] = "1"
+        res = verify_conservation(s)
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("Season reserve mismatch" in e for e in res["errors"]))
+
         # Manifest binding mismatch (wrong programId)
         m = copy.deepcopy(self.manifest)
         m["program_id"] = "9" * 44
@@ -440,7 +459,12 @@ class ResetAndRollbackRehearsalTests(unittest.TestCase):
         s2_carry = canonicalize_snapshot(
             {
                 **copy.deepcopy(self.s2),
-                "season": {**self.s2["season"], "totalGrants": str(INITIAL_GRANT)},
+                "season": {
+                    **self.s2["season"],
+                    "players": "1",
+                    "available": str(INITIAL_GRANT),
+                    "totalGrants": str(INITIAL_GRANT),
+                },
                 "players": [
                     {
                         "signer": "PlayerAlpha111111111111111111111111111111111",

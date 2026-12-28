@@ -9,6 +9,9 @@
     "seasonId": "1",
     "address": "88888888888888888888888888888888888888888888",
     "buysPaused": true,
+    "players": "2",
+    "available": "19939050000",
+    "reserve": "58000000",
     "feeSink": "2950000",
     "totalGrants": "20000000000"
   },
@@ -75,5 +78,5 @@
       "accounted": "20000000000"
     }
   },
-  "snapshotSha256": "bfc65d1f565f0fde4ea5484aa56c81101bd1ee8c140a21adce584cd5a08cfb8d"
+  "snapshotSha256": "e0fcb9971237d1d9cbd2c364068125866d4a2f783bdc26200cc9811635f36d68"
 }

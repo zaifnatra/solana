@@ -96,6 +96,9 @@ def verify_conservation(
     if not isinstance(snapshot, dict):
         return {"ok": False, "errors": ["Snapshot must be an object"], "totals": None}
 
+    season_players = 0
+    season_available = 0
+    season_reserve = 0
     fee_sink = 0
     total_grants = 0
     try:
@@ -111,6 +114,9 @@ def verify_conservation(
         _parse_u64(season.get("seasonId"), "season.seasonId")
         _require_non_empty_string(season.get("address"), "season.address")
         _require_boolean(season.get("buysPaused"), "season.buysPaused")
+        season_players = _parse_u64(season.get("players"), "season.players")
+        season_available = _parse_u64(season.get("available"), "season.available")
+        season_reserve = _parse_u64(season.get("reserve"), "season.reserve")
         fee_sink = _parse_u64(season.get("feeSink"), "season.feeSink")
         total_grants = _parse_u64(season.get("totalGrants"), "season.totalGrants")
     except ValueError as exc:
@@ -232,6 +238,21 @@ def verify_conservation(
         except ValueError as exc:
             errors.append(str(exc))
 
+    if season_players != len(players):
+        errors.append(
+            f"Season players count mismatch: season.players={season_players} !== players.length={len(players)}"
+        )
+
+    if season_available != total_balances:
+        errors.append(
+            f"Season available mismatch: season.available={season_available} !== sum(player.balance)={total_balances}"
+        )
+
+    if season_reserve != total_reserves:
+        errors.append(
+            f"Season reserve mismatch: season.reserve={season_reserve} !== sum(market.reserve)={total_reserves}"
+        )
+
     if total_market_fees != fee_sink:
         errors.append(
             f"Fee sink mismatch: sum(market.fees)={total_market_fees} !== season.feeSink={fee_sink}"
@@ -285,6 +306,9 @@ def build_canonical_body(raw: dict[str, Any]) -> dict[str, Any]:
         "seasonId": str(_parse_u64(raw_season.get("seasonId"), "season.seasonId")),
         "address": _require_non_empty_string(raw_season.get("address"), "season.address"),
         "buysPaused": _require_boolean(raw_season.get("buysPaused"), "season.buysPaused"),
+        "players": str(_parse_u64(raw_season.get("players"), "season.players")),
+        "available": str(_parse_u64(raw_season.get("available"), "season.available")),
+        "reserve": str(_parse_u64(raw_season.get("reserve"), "season.reserve")),
         "feeSink": str(_parse_u64(raw_season.get("feeSink"), "season.feeSink")),
         "totalGrants": str(_parse_u64(raw_season.get("totalGrants"), "season.totalGrants")),
     }

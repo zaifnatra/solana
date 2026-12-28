@@ -13,7 +13,7 @@ Offline manifest validation, cluster/program/IDL/authority binding checks, stric
 |---|---|---|
 | Program ID (v1 reference) | `HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU` | `#96` (PR `#100` @ `998f4a187d043f26a31a0163669566b95abd8448`) |
 | Frozen IDL SHA-256 | `c807636e78bff8ef31317fe5e8602a46371e7429f6ffb8ac1b498330a4ceaa6e` | `#96` |
-| Snapshot Schema Version | `1` | `#97` (PR `#99`) |
+| Snapshot Schema Version | `1` | `#97` (PR `#99` @ `944a7f30aa7ec66d16e52e3f2374822fde739fd8`) |
 | Devnet RPC URL | `https://api.devnet.solana.com` | Explicit public Devnet only |
 | Devnet Genesis Hash | `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG` | Solana Devnet |
 | Rejected Mainnet Genesis | `5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d` | Unconditionally blocked |

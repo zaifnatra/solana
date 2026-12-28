@@ -9,6 +9,9 @@
     "seasonId": "2",
     "address": "99999999999999999999999999999999999999999999",
     "buysPaused": false,
+    "players": "0",
+    "available": "0",
+    "reserve": "0",
     "feeSink": "0",
     "totalGrants": "0"
   },
@@ -30,5 +33,5 @@
       "accounted": "0"
     }
   },
-  "snapshotSha256": "c4fcbada6ebe478dc3ad98c72cffa44633ef28fe286d19c11d58168b81a12aba"
+  "snapshotSha256": "6762df0dfac24b1d9a424225dabfb2bcb2cc232f5351e5968f3391e50f9c2d63"
 }
