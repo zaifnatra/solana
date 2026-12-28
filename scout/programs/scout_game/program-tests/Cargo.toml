@@ -1,5 +1,3 @@
-# A separate workspace: the simulator's dependencies must not reach the lockfile
-# that the on-chain build uses.
 [workspace]
 
 [package]

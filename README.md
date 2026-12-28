@@ -91,7 +91,7 @@ compiles the same file, so a change there must be made in both repositories.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) to report a
-vulnerability. Coding agents should read [AGENTS.md](AGENTS.md).
+vulnerability.
 
 ## License
 

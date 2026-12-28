@@ -1,4 +1,3 @@
-// The optional consumer sees public keys and local account data only.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';

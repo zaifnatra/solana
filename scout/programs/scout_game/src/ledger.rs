@@ -340,7 +340,6 @@ mod tests {
             );
         }
         fails(game.sell(game.order(0, 0), NOW), GameError::InvalidQuantity);
-        // 138 units is the most one grant can buy from an empty market.
         fails(
             game.buy(game.order(139, u64::MAX), NOW),
             GameError::InsufficientCredits,
@@ -488,7 +487,6 @@ mod tests {
             let unit = |s: u64| 500_000u128 * (2 * s as u128 + 1);
             let (mut buys, mut sells) = (0, 0);
 
-            // The last rounds only sell, so every history ends with a full exit.
             for step in 0..400 + PLAYERS * MARKETS {
                 let exit = step.checked_sub(400);
                 let (p, m) = match exit {

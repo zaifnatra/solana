@@ -1,14 +1,9 @@
-// Staging client for the on-chain engine. Runs in the browser (UI) and in Node (scenario CLI).
-// It reads everything from the IDL that `anchor build` writes to engine/target/idl/.
 import { Buffer } from 'buffer';
 import * as anchor from '@coral-xyz/anchor';
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY } from '@solana/web3.js';
 
-// Node 22 CJS interop misses some named exports (BN). Fall back to the default export.
 const { BN, Program, AnchorProvider, utils } = anchor.BN ? anchor : anchor.default;
 
-// Public, throwaway key for the local validator only: run.sh makes it the program's
-// upgrade authority so that the staging setup can create the platform configuration.
 export const localAdmin = () => Keypair.fromSeed(new Uint8Array(32).fill(42));
 const UPGRADEABLE_LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 export const STARTUP_SHARE_BPS = 5_000;
@@ -25,10 +20,6 @@ export const keypairWallet = (kp) => ({
     },
 });
 
-/**
- * The operator keypair pays all transaction fees. Buyers and artists sign only
- * for their own accounts, so reserve and fee deltas are clean curve numbers.
- */
 export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
     const connection = new Connection(rpcUrl, 'confirmed');
     const provider = new AnchorProvider(connection, keypairWallet(operator), { commitment: 'confirmed' });
@@ -49,7 +40,6 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
         await connection.confirmTransaction({ signature: sig, ...(await connection.getLatestBlockhash()) });
     }
 
-    // Reads compute units and lamport deltas from the confirmed transaction.
     async function measure(action, amount, artist, run) {
         const { profile } = pdas(artist);
         let sig;
@@ -81,7 +71,6 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
                 .signers([artistKp]).rpc();
         });
 
-    // Every privileged call takes its signer explicitly, so tests can pass a wrong one.
     const call = (action, artist, builder, signer) =>
         measure(action, 0, artist, () => builder.signers(signer ? [signer] : []).rpc());
     const marketOf = (artist) => pdas(artist).profile;
@@ -143,8 +132,6 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
         };
     }
 
-    // Optional quote/account overrides are used by local-validator adversarial tests.
-    // The program, not this preview, enforces price limits, expiry, and ownership.
     const trade = (action) => (userKp, artist, amount, options = {}) =>
         measure(action, amount, artist, async () => {
             const { profile, mint } = pdas(artist);
@@ -169,8 +156,6 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
         return bal ? Number(bal.value.amount) : 0;
     }
 
-    // reserveExcess = lamports above rent and unpaid fees. It must equal what selling
-    // every outstanding token would refund, and be 0 when supply is 0.
     async function state(artist) {
         const { profile } = pdas(artist);
         const info = await connection.getAccountInfo(profile);
@@ -201,10 +186,6 @@ export function createStaging({ idl, rpcUrl, operator = Keypair.generate() }) {
     };
 }
 
-/**
- * Funds the operator and the local admin, and creates the platform configuration.
- * A later session on the same validator points the fee wallet at its own.
- */
 export async function prepare(s) {
     await s.fund(s.operator.publicKey, 10);
     await s.fund(s.admin.publicKey, 10);
@@ -213,7 +194,6 @@ export async function prepare(s) {
     if (!result.ok) throw new Error(`Platform configuration failed: ${result.error}`);
 }
 
-/** Registers a startup and opens its market. */
 export async function launch(s, artist, options) {
     const registered = await s.register(artist);
     if (!registered.ok) return registered;
@@ -221,7 +201,6 @@ export async function launch(s, artist, options) {
     return opened.ok ? registered : opened;
 }
 
-// Small seeded PRNG, so two runs with the same seed make the same trades.
 function rng(seed) {
     return () => {
         seed = (seed + 0x6d2b79f5) | 0;
@@ -236,11 +215,6 @@ const stats = (rows) => {
     return { count: rows.length, failed: rows.filter((r) => !r.ok).length, cuAvg: cu.length ? Math.round(cu.reduce((a, b) => a + b, 0) / cu.length) : 0, cuMax: Math.max(0, ...cu) };
 };
 
-/**
- * Registers a new artist, makes `trades` random buys and sells, then every
- * buyer sells everything and both fee shares are withdrawn. Pass = no failed trade, the
- * reserve exact after every trade, supply 0, and the market back to its rent minimum.
- */
 export async function runScenario(s, { trades = 50, buyers = 3, maxAmount = 20, seed = 1, onStep = () => {} } = {}) {
     const rand = rng(seed);
     const artist = Keypair.generate();

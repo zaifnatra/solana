@@ -1,6 +1,3 @@
-// Localnet only. Run via bash scripts/market-burst.sh [rounds] [width].
-// Measures pre-signed dispatch through confirmed status. Excludes quoting,
-// signing, warm-up and reconciliation.
 import { accrue, feeMode, loadClient, onePercent, withdraw } from './market-client.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -23,8 +20,6 @@ export function verify(rows, shared, limitCode) {
     assert.equal(rows.filter(r => r.err === null).length, shared ? 1 : rows.length);
 }
 
-// The worst fee-inclusive price an order of one token can meet when `width` orders
-// on the same side race from `supply`: every other order lands first.
 export function worstTotal(side, supply, width) {
     const lo = BigInt(side === 'buy' ? supply + width - 1 : supply - width);
     const gross = 500_000n * (2n * lo + 1n);
@@ -32,7 +27,6 @@ export function worstTotal(side, supply, width) {
     return side === 'buy' ? gross + fee : gross - fee;
 }
 
-// Fills on one market must form one unbroken chain of supplies from the quoted one.
 export function verifyChain(fills, supply) {
     const step = fills[0]?.isBuy ? 1 : -1;
     const order = fills.map(f => f.supplyBefore).sort((a, b) => step * (a - b));
@@ -76,7 +70,6 @@ async function main({ rounds, width }) {
     const traders = Array.from({ length: width }, () => Keypair.generate());
     await Promise.all(traders.map(t => s.fund(t.publicKey, 100)));
 
-    // Settled amounts and compute use come from the ledger, not from the quote.
     const parser = new EventParser(program.programId, program.coder);
     async function settled(signature) {
         let tx;
@@ -95,9 +88,7 @@ async function main({ rounds, width }) {
         };
     }
 
-    // `tolerant` orders accept the worst price of their burst, so all of them must fill.
     async function benchmark(shared, tolerant = false, initialHolding = null) {
-        // Two equal orders at supply 98 or 100 straddle the 1% threshold.
         const probe = initialHolding !== null;
         const participants = probe ? traders.slice(0, 2) : traders;
         const expectOne = probe ? initialHolding === 49 : shared && !tolerant;
@@ -111,13 +102,10 @@ async function main({ rounds, width }) {
                 startupFees: 0, platformFees: 0,
             };
         }));
-        // Setup and liquidation are not measured. Only separate markets may overlap,
-        // because each order in a shared market changes the next exact quote.
         async function each(items, run) {
             if (!shared) return Promise.all(items.map(run));
             for (const item of items) await run(item);
         }
-        // Even a trader who loses every buy can sell in every round.
         const orders = participants.map((trader, i) => {
             const market = markets[shared ? 0 : i];
             const ata = utils.token.associatedAddress({ mint: market.mint, owner: trader.publicKey });
@@ -178,7 +166,6 @@ async function main({ rounds, width }) {
                         tokenMint: market.mint, userTokenAccount: ata,
                         ...(accrued ? { config: s.config } : { platformWallet: platform }),
                     }).transaction();
-                    // Only Anchor uses the synthetic worst-of-burst bound.
                     if (client && !tolerant) {
                         assert.equal(tx.instructions.length, 1);
                         tx.instructions[0] = client.instruction(market, trader.publicKey, side, q, tx.instructions[0], probe);
@@ -224,7 +211,6 @@ async function main({ rounds, width }) {
             const quote = await s.quote('sell', o.market.artist, o.held);
             const close = await s.sell(o.trader, o.market.artist, o.held, { quote });
             assert(close.ok, close.error);
-            // The staging operator pays the network fee for liquidation.
             o.balance += Number(quote.totalLamports);
             recordFee(o.market, quote);
             o.held = 0;

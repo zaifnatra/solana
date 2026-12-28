@@ -1,6 +1,3 @@
-// Port availability checks (TCP + UDP) so the isolated runner always refuses
-// occupied ports (including 0.0.0.0 and :: wildcard listeners on macOS) and
-// self-overlapping validator port allocations without disturbing unrelated processes.
 import dgram from 'node:dgram';
 import net from 'node:net';
 import { pathToFileURL } from 'node:url';
@@ -55,7 +52,6 @@ function canBindUdp(port, type, address, ipv6Only = false) {
             try {
                 socket.close();
             } catch {
-                // ignore
             }
             if (type === 'udp6' && (err.code === 'EAFNOSUPPORT' || err.code === 'EADDRNOTAVAIL')) {
                 resolve(true);
@@ -71,8 +67,6 @@ function canBindUdp(port, type, address, ipv6Only = false) {
 }
 
 export async function isPortFree(port, host = '127.0.0.1') {
-    // Active probe catches wildcard listeners (0.0.0.0 / ::) that macOS allows
-    // a narrower 127.0.0.1 bind to coexist with.
     if (await isTcpListening(port, '127.0.0.1')) return false;
     if (await isTcpListening(port, '::1')) return false;
     if (!(await canBindTcp(port, host))) return false;
@@ -122,12 +116,6 @@ export function parsePortRange(rangeStr) {
     return { start, end };
 }
 
-/**
- * Preflights all ports required by solana-test-validator:
- * - TCP on rpcPort, wsPort (rpcPort + 1), faucetPort
- * - TCP + UDP on gossipPort and every port in [dynamicStart, dynamicEnd)
- * Also rejects self-overlapping port allocations before launching anything.
- */
 export async function assertValidatorPortsFree({
     rpcPort,
     wsPort = rpcPort + 1,
@@ -160,7 +148,6 @@ export async function assertValidatorPortsFree({
         );
     }
 
-    // Check for self-overlaps among named ports and dynamic range [dynamicStart, dynamicEnd).
     const seen = new Map();
     for (const [label, port] of named) {
         if (seen.has(port)) {
@@ -191,7 +178,6 @@ export async function assertValidatorPortsFree({
         }
     }
 
-    // Gossip binds both UDP and TCP; dynamic ports bind UDP and/or TCP.
     if (!(await isPortFree(gossipPort, host))) {
         occupied.push({ label: 'gossip', port: gossipPort, protocol: 'tcp' });
     }
@@ -240,7 +226,6 @@ export function assertLocalRpcUrl(rpcUrl) {
     return parsed;
 }
 
-// Known public Solana cluster genesis hashes (refused even over localhost tunnels).
 export const PUBLIC_GENESIS_HASHES = new Map([
     ['5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', 'mainnet-beta'],
     ['EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG', 'devnet'],
@@ -256,9 +241,6 @@ export function assertLocalGenesisHash(genesisHash) {
     }
 }
 
-// CLI mode:
-//   node src/ports.js --check-ports 18899,18900,19900
-//   node src/ports.js --check-validator --rpc-port 18899 --faucet-port 19900 --gossip-port 19100 --dynamic-range 19101-19165
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const argVal = (flag) => {
         const i = process.argv.indexOf(flag);

@@ -21,7 +21,6 @@ const GENESIS: [u8; 32] = [9; 32];
 const LOADER: Pubkey = anchor_lang::prelude::pubkey!("BPFLoaderUpgradeab1e11111111111111111111111");
 const SYSTEM: Pubkey = anchor_lang::solana_program::system_program::ID;
 
-// Anchor and the simulator use different versions of the same 32-byte key type.
 fn addr(key: Pubkey) -> Address {
     Address::from(key.to_bytes())
 }
@@ -89,13 +88,11 @@ impl Game {
         ))
         .expect("run `anchor build` in scout/ first");
         let program_data = Pubkey::find_program_address(&[scout_game::ID.as_ref()], &LOADER).0;
-        // Loader state 3: slot, upgrade authority, then the program.
         let mut data = vec![3, 0, 0, 0];
         data.extend(0u64.to_le_bytes());
         data.push(1);
         data.extend(upgrade.pubkey().to_bytes());
         data.extend(elf);
-        // Loader state 2: where the program data is.
         let mut pointer = vec![2, 0, 0, 0];
         pointer.extend(program_data.to_bytes());
         for (address, data, executable) in
@@ -498,11 +495,9 @@ fn two_players_trade_and_exit_with_exact_books() {
     game.check_books(&[&a, &b]);
     assert_eq!(game.read::<Season>(season(1)).reserve, 0);
 
-    // The first purchase stays on record after a full exit.
     let first: Position = game.read(position(market(1, 1), player(1, &a)));
     assert_eq!((first.units, first.first_bought_at), (0, START));
 
-    // Players hold no lamports and pay none.
     assert_eq!(game.svm.get_balance(&a.pubkey()).unwrap_or(0), 0);
 }
 
@@ -522,7 +517,6 @@ fn one_grant_per_wallet_and_per_enrollment_in_each_season() {
         code(GameError::Unauthorized)
     );
     game.check_books(&[&a]);
-    // A new season has its own grant.
     game.enroll(2, &a, 1).unwrap();
     game.check_books(&[&a]);
 }
@@ -546,7 +540,6 @@ fn replayed_expired_and_out_of_bounds_orders_change_nothing() {
             game.buy(1, &a, 1_000, u64::MAX, 2),
             GameError::InsufficientCredits,
         ),
-        // Someone else bought first, so the old quote no longer covers the price.
         (
             game.buy(1, &b, 1, 525_000, 1),
             GameError::PriceLimitExceeded,
@@ -587,7 +580,6 @@ fn replayed_expired_and_out_of_bounds_orders_change_nothing() {
     }
     assert_eq!(game.svm.get_account(&addr(season(1))).unwrap().data, before);
     assert_eq!(game.read::<Player>(player(1, &a)).next_sequence, 2);
-    // A failed first buy leaves no position account behind.
     let absent = addr(position(market(1, 1), player(1, &b)));
     assert!(game.svm.get_account(&absent).is_none());
     game.buy(1, &b, 1, 1_575_000, 1).unwrap();
@@ -646,7 +638,6 @@ fn only_the_named_role_can_act() {
         code(GameError::InvalidIdentifier)
     );
 
-    // A registered market stays closed until the approver opens it.
     let a = game.player(1);
     assert_eq!(
         game.buy(1, &a, 1, u64::MAX, 1).unwrap_err(),
@@ -695,7 +686,6 @@ fn admin_handover_needs_both_sides() {
     assert_eq!(game.pause(&admin, true, true).unwrap_err(), unauthorized);
     game.pause(&next, true, true).unwrap();
 
-    // One key cannot hold two roles.
     let roles = ix(
         accounts::AdminConfig {
             admin: key(&next),
@@ -782,7 +772,6 @@ fn substituted_accounts_are_rejected() {
     };
     let (b_player, other_market) = (player(1, &b), market(1, 2));
     let cases = [
-        // Another player's credits, units, or both.
         (
             accounts::Sell {
                 player: b_player,
@@ -797,7 +786,6 @@ fn substituted_accounts_are_rejected() {
             },
             CONSTRAINT_SEEDS,
         ),
-        // Wrong market, or a position from another market.
         (
             accounts::Sell {
                 market: other_market,
@@ -812,7 +800,6 @@ fn substituted_accounts_are_rejected() {
             },
             CONSTRAINT_SEEDS,
         ),
-        // Wrong season, market from another season, player from another season.
         (
             accounts::Sell {
                 season: season(2),
@@ -834,7 +821,6 @@ fn substituted_accounts_are_rejected() {
             },
             CONSTRAINT_SEEDS,
         ),
-        // An account of the wrong type, and one this program does not own.
         (
             accounts::Sell {
                 market: season(1),
@@ -855,7 +841,6 @@ fn substituted_accounts_are_rejected() {
         assert_eq!(result.unwrap_err(), expected, "case {i}");
     }
 
-    // A forged account with valid bytes but another owner.
     let forged = Keypair::new();
     let mut copy = game.svm.get_account(&addr(market(1, 1))).unwrap();
     copy.owner = addr(SYSTEM);
@@ -866,7 +851,6 @@ fn substituted_accounts_are_rejected() {
     };
     assert_eq!(game.send(ix(wrong, order(2)), &[&a]).unwrap_err(), 3007);
 
-    // The sponsor cannot trade for a player, even as the only signer.
     let sponsor = game.sponsor.insecure_clone();
     let wrong = accounts::Sell {
         wallet: key(&sponsor),
@@ -880,7 +864,6 @@ fn substituted_accounts_are_rejected() {
     unsigned.accounts[0].is_signer = false;
     assert_eq!(game.send(unsigned, &[]).unwrap_err(), 3010);
 
-    // A position address that belongs to another player cannot be created by a buy.
     let wrong = accounts::Buy {
         position: position(other_market, b_player),
         ..game.buy_accounts(1, 2, &a)

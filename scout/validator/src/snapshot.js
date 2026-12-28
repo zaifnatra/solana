@@ -1,5 +1,3 @@
-// Deterministic snapshot canonicalization, strict schema validation, and
-// conservation invariant verifier shared with offline Devnet / reset rehearsal (#98).
 import { createHash } from 'node:crypto';
 import { INITIAL_GRANT, U64_MAX, reserveForSupply } from './curve.js';
 
@@ -47,21 +45,6 @@ function parseU64(value, label) {
     return n;
 }
 
-/**
- * Verifies all structural, uniqueness, orphan, and accounting invariants for a season snapshot:
- * 1. Non-empty required fields and valid u64 integers (slot, supply, reserve, fees, balance, etc.).
- * 2. No duplicate market startupIds/addresses, player signers/addresses, or position (market, player)/addresses.
- * 3. No orphan positions (unknown market or unknown player), including zero-quantity positions.
- * 4. For every market: market.supply === sum(position.quantity for market).
- * 5. For every market: market.reserve === buyCost(0, market.supply).
- * 6. Season aggregate counters match sums:
- *    - season.players === players.length
- *    - season.available === sum(player.balance)
- *    - season.reserve === sum(market.reserve)
- *    - season.feeSink === sum(market.fees)
- * 7. Season conservation: season.available + season.reserve + season.feeSink === season.totalGrants.
- * 8. Grant consistency: season.totalGrants === players.length * initialGrant.
- */
 export function verifyConservation(snapshot, { initialGrant = INITIAL_GRANT } = {}) {
     const errors = [];
 
@@ -160,7 +143,6 @@ export function verifyConservation(snapshot, { initialGrant = INITIAL_GRANT } = 
 
             const qty = parseU64(pos.quantity, `position(${mId},${pSigner}).quantity`);
 
-            // Reject orphan positions even when quantity is 0.
             if (!marketIds.has(mId)) {
                 pushErr(`Orphan position for unknown market ${mId} (player=${pSigner}, quantity=${qty})`);
             }
@@ -350,11 +332,6 @@ function buildCanonicalBody(raw) {
     };
 }
 
-/**
- * Produces a deterministic, JSON-safe snapshot object with ASCII-sorted arrays,
- * canonical decimal-string u64 values (including `slot`), conservation check,
- * and canonical SHA-256 digest. Throws on missing/malformed required fields.
- */
 export function canonicalizeSnapshot(raw, options = {}) {
     const body = buildCanonicalBody(raw);
     const conservation = verifyConservation(body, options);
@@ -368,11 +345,6 @@ export function canonicalizeSnapshot(raw, options = {}) {
     };
 }
 
-/**
- * Strict consumer validator for serialized snapshots (e.g. #98 Devnet/reset rehearsal).
- * Fails closed on schema version mismatch, missing fields, non-canonical ordering/types,
- * duplicate/orphan entries, conservation failure, or snapshotSha256 digest mismatch.
- */
 export function validateSnapshot(snapshot, options = {}) {
     const errors = [];
     if (!snapshot || typeof snapshot !== 'object') {

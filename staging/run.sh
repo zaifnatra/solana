@@ -20,8 +20,6 @@ healthy && { echo "A validator already runs on $RPC. Stop it first."; exit 2; }
 echo "› anchor build"
 (cd "$ENGINE" && anchor build)
 
-# Load the program at its declare_id address. No program keypair or `anchor keys sync` needed.
-# Its upgrade authority is the public local-only key from src/engine.js.
 program_id=$(grep -oE 'declare_id!\("[^"]+"\)' "$ENGINE/programs/sol_proj/src/lib.rs" | cut -d'"' -f2)
 admin=$(node --input-type=module -e "import { localAdmin } from './src/engine.js'; console.log(localAdmin().publicKey.toBase58())")
 mkdir -p "$STATE"

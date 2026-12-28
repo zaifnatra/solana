@@ -1,5 +1,3 @@
-// Headless scenario run. Prints JSON, exits 1 if a check fails.
-// Usage: npm run scenario -- --trades 100 --seed 7 --buyers 3 --max-amount 20
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { createStaging, runScenario } from './src/engine.js';

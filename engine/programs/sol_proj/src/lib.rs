@@ -65,7 +65,6 @@ fn pay_from_market<'info>(
     to: &AccountInfo<'info>,
     amount: u64,
 ) -> Result<()> {
-    // The same account twice would net to nothing while the books recorded a payment.
     require_keys_neq!(market.key(), to.key(), ErrorCode::InvalidAddress);
     let market_after = market
         .lamports()
@@ -204,7 +203,6 @@ pub mod sol_proj {
             ErrorCode::Unauthorized
         );
         profile.controller = controller;
-        // Whoever held the old key may have redirected the payouts.
         profile.payout_wallet = controller;
         emit_market(profile);
         Ok(())
@@ -357,7 +355,7 @@ pub mod sol_proj {
         )?;
 
         let profile = &mut ctx.accounts.artist_profile;
-        profile.token_supply = supply - amount; // checked inside sell_refund
+        profile.token_supply = supply - amount;
         let startup_fee = profile.accrue_fee(fee, ctx.accounts.config.startup_share_bps)?;
         pay_from_market(
             &profile.to_account_info(),
@@ -520,7 +518,6 @@ pub struct RegisterArtist<'info> {
     #[account(mut)]
     pub authority: Signer<'info>,
 
-    // The PDA that stores artist state. It will also be the Mint Authority.
     #[account(
         init,
         payer = authority,
@@ -530,8 +527,6 @@ pub struct RegisterArtist<'info> {
     )]
     pub artist_profile: Account<'info, ArtistProfile>,
 
-    // The SPL Token Mint. We create it here, without a freeze authority: nobody can
-    // lock a holder's tokens.
     #[account(
         init,
         payer = authority,
@@ -599,7 +594,6 @@ pub struct SellToken<'info> {
     )]
     pub token_mint: Account<'info, Mint>,
 
-    // Owner-only redemption: approved SPL delegates cannot redeem into their own SOL wallet.
     #[account(mut, token::mint = token_mint, token::authority = seller)]
     pub user_token_account: Account<'info, TokenAccount>,
 
@@ -792,7 +786,6 @@ mod order_tests {
         assert_eq!(buy_supply(5, 5, 10).unwrap(), 10);
         assert!(buy_supply(5, 6, 10).is_err());
         assert!(buy_supply(0, 1, 0).is_err());
-        // Legacy markets above the cap can still redeem through the same curve.
         assert!(curve::sell_refund(MAX_SUPPLY + 1, 1).is_some());
     }
 }

@@ -64,8 +64,6 @@ if [[ "${SCOUT_NO_BUILD:-0}" != "1" ]]; then
     }
 fi
 
-# Always refuse occupied or self-overlapping ports (TCP + UDP) before starting anything;
-# never stop unrelated processes.
 node src/ports.js --check-validator \
     --rpc-port "$RPC_PORT" \
     --faucet-port "$FAUCET_PORT" \
@@ -126,7 +124,6 @@ IDL_SHA256=$(echo "$IDL_INFO" | awk '{print $2}')
 echo "› program_so: $SO_PATH (sha256: $SO_SHA256)" >&2
 echo "› idl:        $IDL_PATH (sha256: $IDL_SHA256)" >&2
 
-# Prebuilt inputs must provide checked hashes of BOTH .so and IDL (fail closed).
 if [[ "${SCOUT_NO_BUILD:-0}" == "1" ]]; then
     if [[ -z "${SCOUT_EXPECTED_SO_SHA256:-}" || -z "${SCOUT_EXPECTED_IDL_SHA256:-}" ]]; then
         echo "SCOUT_NO_BUILD=1 requires both SCOUT_EXPECTED_SO_SHA256 and SCOUT_EXPECTED_IDL_SHA256." >&2
@@ -144,7 +141,6 @@ if [[ -n "${SCOUT_EXPECTED_IDL_SHA256:-}" && "$IDL_SHA256" != "$SCOUT_EXPECTED_I
     exit 1
 fi
 
-# When building locally, verify generated IDL matches the checked-in companion IDL if present.
 COMPANION_IDL="$SCOUT_DIR/programs/scout_game/idl/scout_game.json"
 if [[ "${SCOUT_NO_BUILD:-0}" != "1" && -f "$COMPANION_IDL" && "$IDL_PATH" != "$COMPANION_IDL" ]]; then
     COMPANION_SHA256=$(shasum -a 256 "$COMPANION_IDL" | awk '{print $1}')
@@ -154,7 +150,6 @@ if [[ "${SCOUT_NO_BUILD:-0}" != "1" && -f "$COMPANION_IDL" && "$IDL_PATH" != "$C
     fi
 fi
 
-# Auto-detect companion vectors/v1.json by default unless caller already passed --vectors.
 VECTORS_ARGS=()
 HAS_VECTORS_ARG=0
 for arg in "$@"; do
@@ -174,7 +169,6 @@ if [[ $HAS_VECTORS_ARG -eq 0 ]]; then
     fi
 fi
 
-# Isolate all validator state, logs, and throwaway keypairs in a per-run temp directory.
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/scout-validator.XXXXXX")
 LEDGER_DIR="$WORK_DIR/ledger"
 VALIDATOR_LOG="$WORK_DIR/validator.log"
@@ -239,7 +233,6 @@ check_owned_identity() {
 
 READY=0
 for _ in $(seq 60); do
-    # Verify our owned validator process is still alive before accepting health.
     if ! kill -0 "$VALIDATOR_PID" 2>/dev/null; then
         echo "Owned validator exited early. Log:" >&2
         cat "$VALIDATOR_LOG" >&2 || true

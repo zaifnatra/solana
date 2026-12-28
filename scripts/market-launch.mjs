@@ -1,4 +1,3 @@
-// Run with bash scripts/market-burst.sh --launch on a fresh local validator.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -52,7 +51,6 @@ async function trade(side, amount) {
     accrue(fees, quote.feeLamports, STARTUP_SHARE_BPS);
 }
 
-// The operator covers network fees so recipient deltas are exact.
 async function feeTransaction(action) {
     const accounts = { controller: controller.publicKey, artistProfile: profile };
     const expected = action === 'claim-fees'

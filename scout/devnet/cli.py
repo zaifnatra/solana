@@ -206,7 +206,6 @@ def main(argv: list[str] | None = None) -> int:
                 allow_localnet=args.allow_localnet,
                 operator_confirmed_genesis=args.operator_confirmed_genesis,
             )
-            # Fail closed: exit 0 ONLY when classification == "healthy".
             result = {"ok": triage["classification"] == "healthy", **triage}
         elif args.command == "rehearse-reset":
             result = rehearse_season_reset(

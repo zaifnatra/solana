@@ -1,4 +1,3 @@
-// PDA derivation helpers matching scout_game v1 ABI seeds.
 import { createHash } from 'node:crypto';
 import { Buffer } from 'buffer';
 import { PublicKey } from '@solana/web3.js';

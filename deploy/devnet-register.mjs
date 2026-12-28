@@ -1,4 +1,3 @@
-// Explicit devnet registration; never import staging's faucet/scenario runner.
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync, realpathSync, statSync } from 'node:fs';
@@ -40,20 +39,16 @@ async function run() {
   if (fee.toBase58() !== config.platform_wallet) fail('Fee wallet does not match chosen keypair');
   const programAccount = await connection.getAccountInfo(program, 'finalized');
   if (!programAccount?.executable || !programAccount.owner.equals(LOADER)) fail('Expected deployed upgradeable devnet program was not found');
-  // Check deployed bytes against the locally built artifact before registering.
-  // Upgradeable Program account = u32 enum discriminant 2 + ProgramData pubkey.
   if (programAccount.data.length !== 36 || programAccount.data.readUInt32LE(0) !== 2) fail('Unexpected program-account layout');
   const programDataAddress = new PublicKey(programAccount.data.subarray(4, 36));
   const programData = await connection.getAccountInfo(programDataAddress, 'finalized');
   if (!programData || !programData.owner.equals(LOADER) || programData.data.readUInt32LE(0) !== 3 || programData.data.length < 45) fail('Invalid program data account');
-  // ProgramData metadata occupies 45 bytes with an active upgrade authority.
   if (programData.data[12] !== 1 || !new PublicKey(programData.data.subarray(13, 45)).equals(payer.publicKey)) fail('Unexpected upgrade authority; this devnet workflow expects the configured payer');
   const binary = readFileSync(resolve(state, 'workspace/target/deploy/sol_proj.so'));
   if (!programData.data.subarray(45, 45 + binary.length).equals(binary) || programData.data.subarray(45 + binary.length).some(byte => byte !== 0)) fail('Deployed program bytes do not match the local build');
   const feeAccount = await connection.getAccountInfo(fee, 'finalized');
   if (!feeAccount || !feeAccount.owner.equals(SystemProgram.programId) || feeAccount.data.length !== 0) fail('Fund the chosen devnet fee wallet first; it must be an ordinary system wallet');
 
-  // Submits one transaction, rechecking the network immediately before it.
   const submit = async (instruction, extra = []) => {
     if (await connection.getGenesisHash() !== GENESIS) fail('RPC genesis changed');
     const transaction = new Transaction().add(instruction);
@@ -62,7 +57,6 @@ async function run() {
     await sendAndConfirmTransaction(connection, transaction, signers, {commitment: 'finalized', preflightCommitment: 'finalized'});
   };
 
-  // The payer is the admin and the guardian on devnet. A real network needs a multisig.
   const [configAddress, configBump] = PublicKey.findProgramAddressSync([Buffer.from('config')], program);
   const share = Buffer.alloc(2); share.writeUInt16LE(config.startup_share_bps);
   if (!await connection.getAccountInfo(configAddress, 'finalized')) {
@@ -79,7 +73,6 @@ async function run() {
     }));
   }
   const configAccount = await connection.getAccountInfo(configAddress, 'finalized');
-  // Layout: tag, admin, pending admin, guardian, fee wallet, share, paused, bump.
   const expectedConfig = Buffer.concat([discriminator('account:PlatformConfig'), payer.publicKey.toBuffer(), Buffer.alloc(32), payer.publicKey.toBuffer(), fee.toBuffer(), share, Buffer.from([0, configBump])]);
   if (!configAccount || !configAccount.owner.equals(program) || !configAccount.data.equals(expectedConfig)) fail('The on-chain platform configuration differs from this file, or buying is paused');
 
@@ -114,10 +107,7 @@ async function run() {
     if (!mintAccount || !mintAccount.owner.equals(TOKEN) || mintAccount.data.length !== 82 || mintAccount.data.readUInt32LE(0) !== 1 || !new PublicKey(mintAccount.data.subarray(4, 36)).equals(profile) || mintAccount.data[44] !== 0 || mintAccount.data[45] !== 1 || mintAccount.data.readUInt32LE(46) !== 0) fail('Artist mint failed verification');
     const curveSupply = profileAccount.data.readBigUInt64LE(72);
     const mintedSupply = mintAccount.data.readBigUInt64LE(36);
-    // A holder can burn SPL tokens directly without redeeming the curve reserve.
-    // This reduces actual mint supply without decrementing the curve counter.
     if (curveSupply > 100_000n || mintedSupply > curveSupply) fail('Invalid profile/mint supply relationship');
-    // Approve buying with the configured cap. Offsets: buys_enabled 145, max_supply 146.
     const approved = data => data[145] === 1 && data.readBigUInt64LE(146) === BigInt(artist.max_supply);
     if (!approved(profileAccount.data)) {
       const terms = Buffer.alloc(9); terms[0] = 1; terms.writeBigUInt64LE(BigInt(artist.max_supply), 1);
