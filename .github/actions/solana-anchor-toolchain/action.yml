@@ -1,0 +1,65 @@
+name: Solana and Anchor CI toolchain
+description: Single source of truth for pinned Solana/Anchor CLI versions, Rust cache key, and Linux CI installation.
+
+inputs:
+  solana-version:
+    description: Pinned Solana CLI release tag
+    required: false
+    default: v4.4.2
+  anchor-version:
+    description: Pinned Anchor CLI version
+    required: false
+    default: 0.32.3
+  install:
+    description: Set to 'false' to only emit version and cache-key outputs without installing CLIs
+    required: false
+    default: 'true'
+
+outputs:
+  solana-version:
+    description: Pinned Solana CLI release tag
+    value: ${{ steps.versions.outputs.solana-version }}
+  anchor-version:
+    description: Pinned Anchor CLI version
+    value: ${{ steps.versions.outputs.anchor-version }}
+  cache-key:
+    description: Rust cache key fragment for the pinned Solana and Anchor versions
+    value: ${{ steps.versions.outputs.cache-key }}
+
+runs:
+  using: composite
+  steps:
+    - id: versions
+      shell: bash
+      env:
+        SOLANA_VERSION: ${{ inputs.solana-version }}
+        ANCHOR_VERSION: ${{ inputs.anchor-version }}
+        INSTALL_FLAG: ${{ inputs.install }}
+      run: |
+        set -euo pipefail
+        if [[ "$INSTALL_FLAG" != "true" && "$INSTALL_FLAG" != "false" ]]; then
+          echo "Invalid install input: expected 'true' or 'false', got '$INSTALL_FLAG'" >&2
+          exit 1
+        fi
+        echo "solana-version=${SOLANA_VERSION}" >> "$GITHUB_OUTPUT"
+        echo "anchor-version=${ANCHOR_VERSION}" >> "$GITHUB_OUTPUT"
+        echo "cache-key=solana-${SOLANA_VERSION}-anchor-${ANCHOR_VERSION}" >> "$GITHUB_OUTPUT"
+
+    - name: Install Solana CLI and Anchor
+      if: inputs.install == 'true'
+      shell: bash
+      env:
+        SOLANA_VERSION: ${{ inputs.solana-version }}
+        ANCHOR_VERSION: ${{ inputs.anchor-version }}
+      run: |
+        set -euo pipefail
+        installer="$(mktemp)"
+        trap 'rm -f "$installer"' EXIT
+        curl -sSfL -o "$installer" "https://release.anza.xyz/${SOLANA_VERSION}/install"
+        sh "$installer"
+        echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+        mkdir -p "$HOME/.local/bin"
+        curl -sSfL -o "$HOME/.local/bin/anchor" \
+          "https://github.com/solana-foundation/anchor/releases/download/v${ANCHOR_VERSION}/anchor-${ANCHOR_VERSION}-x86_64-unknown-linux-gnu"
+        chmod +x "$HOME/.local/bin/anchor"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
