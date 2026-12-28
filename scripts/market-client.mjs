@@ -45,6 +45,11 @@ export function checkInstruction(actual, expected) {
     assert.deepEqual(layout(actual), layout(expected), 'Client instruction differs from Anchor');
 }
 
+export function onePercent(total, side) {
+    const slack = total / 100n;
+    return side === 'buy' ? total + slack : total - slack;
+}
+
 export async function loadClient(web, s, share, PublicKey) {
     const api = await import(pathToFileURL(resolve(web, 'src/devnet/client.js')).href);
     const manifest = { program: s.program.programId, config: s.config };
@@ -62,11 +67,15 @@ export async function loadClient(web, s, share, PublicKey) {
             assert.equal(api.buyBlocked(view), null);
             market.clientSupply = view.supply;
         },
-        instruction(market, wallet, side, q, expected) {
+        instruction(market, wallet, side, q, expected, useTolerance) {
             const quote = api.curveQuote(market.clientSupply, 1n, side);
             assert.equal(quote.gross, BigInt(q.grossLamports));
             assert.equal(quote.fee, BigInt(q.feeLamports));
             assert.equal(quote.total, BigInt(q.totalLamports));
+            if (useTolerance) {
+                quote.limit = api.priceLimit(quote.total, side);
+                assert.equal(quote.limit, onePercent(quote.total, side));
+            }
             const ix = api.tradeInstruction(manifest, describe(market), wallet, side, quote, q.expiresAt);
             checkInstruction(ix, expected);
             return ix;

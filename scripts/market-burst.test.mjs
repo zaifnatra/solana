@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { summarize, verify, verifyChain, workload, worstTotal } from './market-burst.mjs';
-import { accrue, checkInstruction, feeMode } from './market-client.mjs';
+import { accrue, checkInstruction, feeMode, onePercent } from './market-client.mjs';
 
 const filled = { err: null, ms: 10, cu: 100 };
 const stale = { err: { InstructionError: [0, { Custom: 6001 }] }, ms: 100 };
@@ -87,4 +87,17 @@ test('same-market fills must each take a separate consecutive price', () => {
     assert.throws(() => verifyChain([fill(true, 10), fill(true, 12)], 10));
     assert.throws(() => verifyChain([fill(true, 11)], 10));
     assert.throws(() => verifyChain([{ ...fill(true, 10), supplyAfter: 12 }], 10));
+});
+
+test('one percent rounds in favor of the trader and separates the two races', () => {
+    assert.equal(onePercent(199n, 'buy'), 200n);
+    assert.equal(onePercent(199n, 'sell'), 198n);
+    for (const [side, supply, allowed] of [
+        ['buy', 98, false], ['sell', 99, false],
+        ['buy', 100, true], ['sell', 102, true],
+    ]) {
+        const limit = onePercent(worstTotal(side, supply, 1), side);
+        const second = worstTotal(side, supply, 2);
+        assert.equal(side === 'buy' ? second <= limit : second >= limit, allowed);
+    }
 });

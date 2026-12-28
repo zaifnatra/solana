@@ -61,6 +61,11 @@ jobs:
         working-directory: staging
         run: npm run e2e -- --trades 100
 
+      - name: Check order bounds and launch settlement
+        run: |
+          node --test scripts/market-burst.test.mjs
+          bash scripts/market-burst.sh --launch
+
       - name: Upload engine IDL
         uses: actions/upload-artifact@v4
         with:
