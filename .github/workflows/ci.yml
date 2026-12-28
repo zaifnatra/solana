@@ -21,11 +21,12 @@ jobs:
 
   engine:
     runs-on: ubuntu-latest
-    env:
-      SOLANA_VERSION: v4.4.2
-      ANCHOR_VERSION: 0.32.3
     steps:
       - uses: actions/checkout@v4
+      - id: toolchain
+        uses: ./.github/actions/solana-anchor-toolchain
+        with:
+          install: 'false'
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -35,7 +36,7 @@ jobs:
         with:
           workspaces: engine
           # Compiled dependencies from another toolchain version cannot be reused.
-          key: solana-${{ env.SOLANA_VERSION }}-anchor-${{ env.ANCHOR_VERSION }}
+          key: ${{ steps.toolchain.outputs.cache-key }}
 
       # rustup on the runner reads engine/rust-toolchain.toml and installs the pinned version.
       - name: Curve unit tests
@@ -43,14 +44,7 @@ jobs:
         run: cargo test
 
       - name: Install Solana CLI and Anchor
-        run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/$SOLANA_VERSION/install)"
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
-          mkdir -p "$HOME/.local/bin"
-          curl -sSfL -o "$HOME/.local/bin/anchor" \
-            "https://github.com/solana-foundation/anchor/releases/download/v$ANCHOR_VERSION/anchor-$ANCHOR_VERSION-x86_64-unknown-linux-gnu"
-          chmod +x "$HOME/.local/bin/anchor"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/solana-anchor-toolchain
 
       - name: Install staging
         working-directory: staging
