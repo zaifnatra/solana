@@ -25,7 +25,12 @@ import {
     validateSnapshot,
     verifyConservation,
 } from '../src/snapshot.js';
-import { assertLocalRpcUrl, assertPortsFree, isPortFree } from '../src/ports.js';
+import {
+    assertLocalGenesisHash,
+    assertLocalRpcUrl,
+    assertPortsFree,
+    isPortFree,
+} from '../src/ports.js';
 import { assertIdlHasSymbols, loadIdl } from '../src/idl.js';
 import {
     configPda,
@@ -60,6 +65,9 @@ function makeValidRawSnapshot() {
             seasonId: '1',
             address: 'SeasonPDA1',
             buysPaused: false,
+            players: 2n,
+            available: aliceBalance + bobBalance,
+            reserve: reserveForSupply(6n) + reserveForSupply(4n),
             feeSink,
             totalGrants: INITIAL_GRANT * 2n,
         },
@@ -230,33 +238,64 @@ test('snapshot validation rejects duplicate keys, orphan zero positions, and fee
     const badFeesRes = verifyConservation(badFees);
     assert.equal(badFeesRes.ok, false);
     assert.ok(badFeesRes.errors.some((e) => e.includes('Fee sink mismatch')));
+
+    // 7. Season aggregate drift (available, reserve, players) fails closed
+    const badAvail = makeValidRawSnapshot();
+    badAvail.season.available = badAvail.season.available + 1n;
+    assert.equal(verifyConservation(badAvail).ok, false);
+    assert.ok(verifyConservation(badAvail).errors.some((e) => e.includes('Season available mismatch')));
+
+    const badReserve = makeValidRawSnapshot();
+    badReserve.season.reserve = badReserve.season.reserve + 1n;
+    assert.equal(verifyConservation(badReserve).ok, false);
+    assert.ok(verifyConservation(badReserve).errors.some((e) => e.includes('Season reserve mismatch')));
+
+    const badPlayers = makeValidRawSnapshot();
+    badPlayers.season.players = 3n;
+    assert.equal(verifyConservation(badPlayers).ok, false);
+    assert.ok(verifyConservation(badPlayers).errors.some((e) => e.includes('Season players count mismatch')));
 });
 
-test('ports guard refuses occupied port and allows free port', async () => {
-    const server = net.createServer();
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address();
-
-    try {
-        assert.equal(await isPortFree(port), false);
-        await assert.rejects(
-            () => assertPortsFree([port]),
-            (err) => err.code === 'PORTS_OCCUPIED' && err.occupied.includes(port),
-        );
-    } finally {
-        await new Promise((resolve) => server.close(resolve));
+test('ports guard catches 127.0.0.1, 0.0.0.0, and :: wildcard listeners', async () => {
+    for (const host of ['127.0.0.1', '0.0.0.0', '::']) {
+        const server = net.createServer();
+        try {
+            await new Promise((resolve, reject) => {
+                server.once('error', reject);
+                server.listen(0, host, resolve);
+            });
+        } catch (err) {
+            if (host === '::' && (err.code === 'EAFNOSUPPORT' || err.code === 'EADDRNOTAVAIL')) {
+                continue;
+            }
+            throw err;
+        }
+        const { port } = server.address();
+        try {
+            assert.equal(await isPortFree(port), false, `Expected port ${port} on ${host} to be detected as occupied`);
+            await assert.rejects(
+                () => assertPortsFree([port]),
+                (err) => err.code === 'PORTS_OCCUPIED' && err.occupied.includes(port),
+            );
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+        }
+        assert.equal(await isPortFree(port), true);
+        await assertPortsFree([port]);
     }
-
-    assert.equal(await isPortFree(port), true);
-    await assertPortsFree([port]);
 });
 
-test('assertLocalRpcUrl accepts localhost and refuses public clusters', () => {
+test('assertLocalRpcUrl and assertLocalGenesisHash refuse public clusters', () => {
     assert.equal(assertLocalRpcUrl('http://127.0.0.1:18899').hostname, '127.0.0.1');
     assert.equal(assertLocalRpcUrl('http://localhost:8899').hostname, 'localhost');
     assert.throws(() => assertLocalRpcUrl('https://api.mainnet-beta.solana.com'));
     assert.throws(() => assertLocalRpcUrl('https://api.devnet.solana.com'));
     assert.throws(() => assertLocalRpcUrl('not-a-url'));
+
+    assert.throws(() => assertLocalGenesisHash('5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'));
+    assert.throws(() => assertLocalGenesisHash('EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'));
+    assert.throws(() => assertLocalGenesisHash('4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY'));
+    assertLocalGenesisHash('LocalGenesisHash1111111111111111111111111111');
 });
 
 test('loadIdl validates structure, computes digest, and checks symbols', () => {

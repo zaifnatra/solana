@@ -54,8 +54,12 @@ function parseU64(value, label) {
  * 3. No orphan positions (unknown market or unknown player), including zero-quantity positions.
  * 4. For every market: market.supply === sum(position.quantity for market).
  * 5. For every market: market.reserve === buyCost(0, market.supply).
- * 6. Per-market fees sum to season.feeSink: sum(market.fees) === season.feeSink.
- * 7. Season conservation: sum(player.balance) + sum(market.reserve) + season.feeSink === season.totalGrants.
+ * 6. Season aggregate counters match sums:
+ *    - season.players === players.length
+ *    - season.available === sum(player.balance)
+ *    - season.reserve === sum(market.reserve)
+ *    - season.feeSink === sum(market.fees)
+ * 7. Season conservation: season.available + season.reserve + season.feeSink === season.totalGrants.
  * 8. Grant consistency: season.totalGrants === players.length * initialGrant.
  */
 export function verifyConservation(snapshot, { initialGrant = INITIAL_GRANT } = {}) {
@@ -67,6 +71,9 @@ export function verifyConservation(snapshot, { initialGrant = INITIAL_GRANT } = 
 
     const pushErr = (msg) => errors.push(msg);
 
+    let seasonPlayers = 0n;
+    let seasonAvailable = 0n;
+    let seasonReserve = 0n;
     let feeSink = 0n;
     let totalGrants = 0n;
     try {
@@ -82,6 +89,9 @@ export function verifyConservation(snapshot, { initialGrant = INITIAL_GRANT } = 
         parseU64(snapshot.season.seasonId, 'season.seasonId');
         requireNonEmptyString(snapshot.season.address, 'season.address');
         requireBoolean(snapshot.season.buysPaused, 'season.buysPaused');
+        seasonPlayers = parseU64(snapshot.season.players, 'season.players');
+        seasonAvailable = parseU64(snapshot.season.available, 'season.available');
+        seasonReserve = parseU64(snapshot.season.reserve, 'season.reserve');
         feeSink = parseU64(snapshot.season.feeSink, 'season.feeSink');
         totalGrants = parseU64(snapshot.season.totalGrants, 'season.totalGrants');
     } catch (err) {
@@ -198,6 +208,24 @@ export function verifyConservation(snapshot, { initialGrant = INITIAL_GRANT } = 
         }
     }
 
+    if (seasonPlayers !== BigInt(players.length)) {
+        pushErr(
+            `Season players count mismatch: season.players=${seasonPlayers} !== players.length=${players.length}`,
+        );
+    }
+
+    if (seasonAvailable !== totalBalances) {
+        pushErr(
+            `Season available mismatch: season.available=${seasonAvailable} !== sum(player.balance)=${totalBalances}`,
+        );
+    }
+
+    if (seasonReserve !== totalReserves) {
+        pushErr(
+            `Season reserve mismatch: season.reserve=${seasonReserve} !== sum(market.reserve)=${totalReserves}`,
+        );
+    }
+
     if (totalMarketFees !== feeSink) {
         pushErr(
             `Fee sink mismatch: sum(market.fees)=${totalMarketFees} !== season.feeSink=${feeSink}`,
@@ -252,6 +280,9 @@ function buildCanonicalBody(raw) {
         seasonId: parseU64(raw.season.seasonId, 'season.seasonId').toString(),
         address: requireNonEmptyString(raw.season.address, 'season.address'),
         buysPaused: requireBoolean(raw.season.buysPaused, 'season.buysPaused'),
+        players: parseU64(raw.season.players, 'season.players').toString(),
+        available: parseU64(raw.season.available, 'season.available').toString(),
+        reserve: parseU64(raw.season.reserve, 'season.reserve').toString(),
         feeSink: parseU64(raw.season.feeSink, 'season.feeSink').toString(),
         totalGrants: parseU64(raw.season.totalGrants, 'season.totalGrants').toString(),
     };

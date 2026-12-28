@@ -1,18 +1,51 @@
 // Port availability checks so the isolated runner always refuses occupied ports
-// without disturbing any unrelated processes.
+// without disturbing any unrelated processes (including 0.0.0.0 and :: wildcard
+// listeners on macOS).
 import net from 'node:net';
 import { pathToFileURL } from 'node:url';
 
-export function isPortFree(port, host = '127.0.0.1') {
+function canBind(port, host, extra = {}) {
     return new Promise((resolve) => {
         const server = net.createServer();
         server.unref();
-        server.once('error', () => resolve(false));
+        server.once('error', (err) => {
+            // If IPv6 is unavailable on the host, ignore EAFNOSUPPORT / EADDRNOTAVAIL for ::.
+            if (host === '::' && (err.code === 'EAFNOSUPPORT' || err.code === 'EADDRNOTAVAIL')) {
+                resolve(true);
+                return;
+            }
+            resolve(false);
+        });
         server.once('listening', () => {
             server.close(() => resolve(true));
         });
-        server.listen(port, host);
+        server.listen({ port, host, ...extra });
     });
+}
+
+function isListening(port, host) {
+    return new Promise((resolve) => {
+        const socket = net.createConnection({ port, host });
+        socket.setTimeout(150);
+        const done = (listening) => {
+            socket.destroy();
+            resolve(listening);
+        };
+        socket.once('connect', () => done(true));
+        socket.once('timeout', () => done(false));
+        socket.once('error', () => done(false));
+    });
+}
+
+export async function isPortFree(port, host = '127.0.0.1') {
+    // Active probe catches wildcard listeners (0.0.0.0 / ::) that macOS allows
+    // a narrower 127.0.0.1 bind to coexist with.
+    if (await isListening(port, '127.0.0.1')) return false;
+    if (await isListening(port, '::1')) return false;
+    if (!(await canBind(port, host))) return false;
+    if (host !== '0.0.0.0' && !(await canBind(port, '0.0.0.0'))) return false;
+    if (!(await canBind(port, '::', { ipv6Only: true }))) return false;
+    return true;
 }
 
 export async function findOccupiedPorts(ports, host = '127.0.0.1') {
@@ -50,6 +83,22 @@ export function assertLocalRpcUrl(rpcUrl) {
         );
     }
     return parsed;
+}
+
+// Known public Solana cluster genesis hashes (refused even over localhost tunnels).
+export const PUBLIC_GENESIS_HASHES = new Map([
+    ['5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', 'mainnet-beta'],
+    ['EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG', 'devnet'],
+    ['4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY', 'testnet'],
+]);
+
+export function assertLocalGenesisHash(genesisHash) {
+    const cluster = PUBLIC_GENESIS_HASHES.get(genesisHash);
+    if (cluster) {
+        throw new Error(
+            `Refusing public cluster genesis hash (${cluster}: ${genesisHash}). Local validator only.`,
+        );
+    }
 }
 
 // CLI mode: node src/ports.js --check-ports 18899,18900,19900

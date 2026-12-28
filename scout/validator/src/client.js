@@ -9,7 +9,7 @@ import {
     SystemProgram,
 } from '@solana/web3.js';
 import { assertIdlHasSymbols } from './idl.js';
-import { assertLocalRpcUrl } from './ports.js';
+import { assertLocalGenesisHash, assertLocalRpcUrl } from './ports.js';
 import {
     configPda,
     enrollmentPda,
@@ -145,6 +145,7 @@ export function createGameClient({
 
     async function genesisHashBytes() {
         const hashStr = await connection.getGenesisHash();
+        assertLocalGenesisHash(hashStr);
         return {
             base58: hashStr,
             bytes: Array.from(new PublicKey(hashStr).toBytes()),
@@ -512,20 +513,51 @@ export function createGameClient({
     }
 
     async function snapshotSeason({ seasonId, startupIds, playerWallets }) {
-        const [slot, genesisHash, seasonAcc] = await Promise.all([
-            connection.getSlot('confirmed'),
-            connection.getGenesisHash(),
-            fetchSeason(seasonId),
-        ]);
+        const genesisHash = await connection.getGenesisHash();
+        assertLocalGenesisHash(genesisHash);
+
         const seasonAddr = seasonPda(programId, seasonId);
+        const marketAddrs = startupIds.map((id) => marketPda(programId, seasonAddr, id));
+        const playerAddrs = playerWallets.map((w) => playerPda(programId, seasonAddr, w));
+        const positionMeta = [];
+        for (let mi = 0; mi < startupIds.length; mi++) {
+            for (let pi = 0; pi < playerWallets.length; pi++) {
+                positionMeta.push({
+                    mi,
+                    pi,
+                    walletPk: playerWallets[pi],
+                    addr: positionPda(programId, marketAddrs[mi], playerAddrs[pi]),
+                });
+            }
+        }
+
+        // Single atomic RPC call so slot and every account come from one consistent point in time.
+        const allAddrs = [
+            seasonAddr,
+            ...marketAddrs,
+            ...playerAddrs,
+            ...positionMeta.map((p) => p.addr),
+        ];
+        const resp = await connection.getMultipleAccountsInfoAndContext(allAddrs, 'confirmed');
+        const slot = BigInt(resp.context.slot).toString();
+        const infos = resp.value;
+
+        let cursor = 0;
+        const seasonInfo = infos[cursor++];
+        if (!seasonInfo) throw new Error(`Season account ${seasonAddr.toBase58()} not found`);
+        const seasonAcc = program.coder.accounts.decode('season', seasonInfo.data);
 
         const markets = [];
-        for (const startupId of startupIds) {
-            const addr = marketPda(programId, seasonAddr, startupId);
-            const acc = await program.account.market.fetch(addr);
+        const marketHexIds = [];
+        for (let i = 0; i < marketAddrs.length; i++) {
+            const info = infos[cursor++];
+            if (!info) throw new Error(`Market account ${marketAddrs[i].toBase58()} not found`);
+            const acc = program.coder.accounts.decode('market', info.data);
+            const onChainStartupHex = Buffer.from(acc.startupId).toString('hex');
+            marketHexIds.push(onChainStartupHex);
             markets.push({
-                startupId: String(startupId),
-                address: addr.toBase58(),
+                startupId: onChainStartupHex,
+                address: marketAddrs[i].toBase58(),
                 supply: toBigIntField(pickField(acc, 'supply', 'tokenSupply')),
                 reserve: toBigIntField(pickField(acc, 'reserve')),
                 fees: toBigIntField(pickField(acc, 'fees', 'feeSink', 'totalFees')),
@@ -535,45 +567,44 @@ export function createGameClient({
         }
 
         const players = [];
-        for (const walletPk of playerWallets) {
-            const addr = playerPda(programId, seasonAddr, walletPk);
-            const acc = await program.account.player.fetch(addr);
+        for (let i = 0; i < playerAddrs.length; i++) {
+            const info = infos[cursor++];
+            if (!info) throw new Error(`Player account ${playerAddrs[i].toBase58()} not found`);
+            const acc = program.coder.accounts.decode('player', info.data);
             players.push({
-                signer: walletPk.toBase58(),
-                address: addr.toBase58(),
+                signer: playerWallets[i].toBase58(),
+                address: playerAddrs[i].toBase58(),
                 balance: toBigIntField(pickField(acc, 'available', 'balance', 'credits')),
                 sequence: toBigIntField(pickField(acc, 'nextSequence', 'sequence')),
             });
         }
 
         const positions = [];
-        for (const startupId of startupIds) {
-            const mAddr = marketPda(programId, seasonAddr, startupId);
-            for (const walletPk of playerWallets) {
-                const pAddr = playerPda(programId, seasonAddr, walletPk);
-                const posAddr = positionPda(programId, mAddr, pAddr);
-                const info = await connection.getAccountInfo(posAddr, 'confirmed');
-                if (!info) continue;
-                const acc = program.account.position.fetch ? await program.account.position.fetch(posAddr) : null;
-                positions.push({
-                    market: String(startupId),
-                    player: walletPk.toBase58(),
-                    address: posAddr.toBase58(),
-                    quantity: toBigIntField(pickField(acc, 'units', 'quantity', 'amount')),
-                });
-            }
+        for (const meta of positionMeta) {
+            const info = infos[cursor++];
+            if (!info) continue;
+            const acc = program.coder.accounts.decode('position', info.data);
+            positions.push({
+                market: marketHexIds[meta.mi],
+                player: meta.walletPk.toBase58(),
+                address: meta.addr.toBase58(),
+                quantity: toBigIntField(pickField(acc, 'units', 'quantity', 'amount')),
+            });
         }
 
         return canonicalizeSnapshot({
             cluster: 'localnet',
             genesisHash,
-            slot: BigInt(slot).toString(),
+            slot,
             programId: programId.toBase58(),
             idlSha256,
             season: {
                 seasonId: BigInt(seasonId).toString(),
                 address: seasonAddr.toBase58(),
                 buysPaused: Boolean(pickField(seasonAcc, 'buysPaused')),
+                players: toBigIntField(pickField(seasonAcc, 'players')),
+                available: toBigIntField(pickField(seasonAcc, 'available')),
+                reserve: toBigIntField(pickField(seasonAcc, 'reserve')),
                 feeSink: toBigIntField(pickField(seasonAcc, 'fees', 'feeSink', 'totalFees')),
                 totalGrants: toBigIntField(pickField(seasonAcc, 'granted', 'totalGrants')),
             },

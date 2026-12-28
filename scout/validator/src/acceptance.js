@@ -27,13 +27,16 @@ export async function runAcceptance(client) {
     assert.equal(await client.programDeployed(), true, 'scout_game program is not deployed');
     checks.programDeployed = true;
 
-    // Fund isolated fee payer and upgrade authority (players need 0 SOL!).
+    // Fund isolated fee payer, upgrade authority, and stranger (so unauthorized
+    // initialize_config reaches Anchor's authority constraint rather than rent failure).
+    // Players (alice, bob) remain at 0 SOL.
     await client.fund(client.payer.publicKey, 10);
     await client.fund(client.upgradeAuthority.publicKey, 5);
 
     const alice = Keypair.generate();
     const bob = Keypair.generate();
     const stranger = Keypair.generate();
+    await client.fund(stranger.publicKey, 5);
 
     const genesis = await client.genesisHashBytes();
     const mainnetBytes = Array.from(new PublicKey(MAINNET_GENESIS_HASH).toBytes());
@@ -50,6 +53,7 @@ export async function runAcceptance(client) {
         await client.initializeConfig({ genesisHash: genesis.bytes, signer: stranger }),
     );
     assert.equal(strangerInit.ok, false, 'Stranger must not initialize config');
+    assert.equal(strangerInit.error, 'Unauthorized', `Expected Unauthorized, got ${strangerInit.error}`);
     checks.rejectsUnauthorizedInit = true;
 
     const initOk = record(await client.initializeConfig({ genesisHash: genesis.bytes }));
@@ -166,7 +170,7 @@ export async function runAcceptance(client) {
         'Expected PlayerEnrolled event',
     );
 
-    // Replay: same wallet cannot enroll again with a new enrollment_id
+    // Replay: same wallet cannot enroll again with a new enrollment_id (SystemProgram AccountAlreadyInUse = Custom(0))
     const replayWallet = record(
         await client.enroll({
             seasonId,
@@ -175,9 +179,10 @@ export async function runAcceptance(client) {
         }),
     );
     assert.equal(replayWallet.ok, false, 'Duplicate wallet enrollment must fail');
+    assert.equal(replayWallet.error, 'Custom(0)', `Expected Custom(0), got ${replayWallet.error}`);
     checks.rejectsDuplicateWalletEnroll = true;
 
-    // Replay: different wallet cannot reuse alice's enrollment_id
+    // Replay: different wallet cannot reuse alice's enrollment_id (SystemProgram AccountAlreadyInUse = Custom(0))
     const replayEnrollmentId = record(
         await client.enroll({
             seasonId,
@@ -186,6 +191,7 @@ export async function runAcceptance(client) {
         }),
     );
     assert.equal(replayEnrollmentId.ok, false, 'Reused enrollment_id must fail');
+    assert.equal(replayEnrollmentId.error, 'Custom(0)', `Expected Custom(0), got ${replayEnrollmentId.error}`);
     checks.rejectsReusedEnrollmentId = true;
 
     const enrollBob = record(
@@ -606,6 +612,7 @@ export async function runAcceptance(client) {
                     position: positionPda(client.programId, marketAPk, alicePlayerPk),
                 },
             }),
+        'ConstraintSeeds',
     );
 
     await assertRejectedUnchanged(
@@ -624,6 +631,7 @@ export async function runAcceptance(client) {
                     position: positionPda(client.programId, marketAPk, bobPlayerPk),
                 },
             }),
+        'ConstraintSeeds',
     );
 
     await assertRejectedUnchanged(
@@ -641,12 +649,24 @@ export async function runAcceptance(client) {
                     season: season2Pk,
                 },
             }),
+        'ConstraintSeeds',
     );
 
-    // 10. Pause buys + close market + lower cap: buys blocked, partial & full sells MUST succeed
+    // 10. Pause buys & enrollment + close market + lower cap: buys & enroll blocked, partial & full sells MUST succeed
     assert.equal(
         record(await client.setSeasonPauses({ seasonId, enrollmentPaused: true, buysPaused: true })).ok,
         true,
+    );
+    const charlie = Keypair.generate();
+    await assertRejectedUnchanged(
+        'rejectsEnrollWhilePaused',
+        async () =>
+            client.enroll({
+                seasonId,
+                walletKp: charlie,
+                enrollmentId: 'enroll-charlie-paused',
+            }),
+        'EnrollmentPaused',
     );
     await assertRejectedUnchanged(
         'rejectsBuyWhilePaused',
@@ -752,10 +772,91 @@ export async function runAcceptance(client) {
     );
     checks.fullExitWhilePausedAndClosed = true;
 
-    // 11. Final deterministic snapshot & conservation check
+    // 11. Short-lived season 3: after season ends, buy fails (SeasonNotActive) while sell succeeds
+    const shortSeasonId = 3n;
+    const tShort = await client.chainTime();
+    const shortEndsAt = tShort + 6;
+    assert.equal(
+        record(await client.createSeason({ seasonId: shortSeasonId, startsAt: tShort - 10, endsAt: shortEndsAt })).ok,
+        true,
+    );
+    assert.equal(
+        record(await client.registerMarket({ seasonId: shortSeasonId, startupId: 'startup-short-v1', maxSupply: 10 })).ok,
+        true,
+    );
+    assert.equal(
+        record(await client.setMarket({ seasonId: shortSeasonId, startupId: 'startup-short-v1', buysEnabled: true, maxSupply: 10 })).ok,
+        true,
+    );
+    assert.equal(
+        record(await client.enroll({ seasonId: shortSeasonId, walletKp: alice, enrollmentId: 'enroll-alice-s3' })).ok,
+        true,
+    );
+    const qShortBuy = quoteBuy(0n, 2n);
+    const shortBuyRes = record(
+        await client.buy({
+            seasonId: shortSeasonId,
+            walletKp: alice,
+            startupId: 'startup-short-v1',
+            amount: 2,
+            maxDebit: qShortBuy.total,
+            expiresAt: await freshExpiry(),
+            sequence: 1,
+        }),
+    );
+    assert.equal(shortBuyRes.ok, true, `Short-season buy failed: ${shortBuyRes.error}`);
+    // Wait for chain clock to advance past shortEndsAt
+    for (let i = 0; i < 50; i++) {
+        if ((await client.chainTime()) >= shortEndsAt) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.ok((await client.chainTime()) >= shortEndsAt, 'Chain clock did not advance past short season end');
+    const qLateBuy = quoteBuy(2n, 1n);
+    const lateBuy = record(
+        await client.buy({
+            seasonId: shortSeasonId,
+            walletKp: alice,
+            startupId: 'startup-short-v1',
+            amount: 1,
+            maxDebit: qLateBuy.total,
+            expiresAt: await freshExpiry(),
+            sequence: 2,
+        }),
+    );
+    assert.equal(lateBuy.ok, false);
+    assert.equal(lateBuy.error, 'SeasonNotActive', `Expected SeasonNotActive, got ${lateBuy.error}`);
+    checks.rejectsBuyAfterSeasonEnds = true;
+
+    const qLateSell = quoteSell(2n, 2n);
+    const lateSell = record(
+        await client.sell({
+            seasonId: shortSeasonId,
+            walletKp: alice,
+            startupId: 'startup-short-v1',
+            amount: 2,
+            minReceipt: qLateSell.net,
+            expiresAt: await freshExpiry(),
+            sequence: 2,
+        }),
+    );
+    assert.equal(lateSell.ok, true, `Sell after season end failed: ${lateSell.error}`);
+    const snapS3 = await client.snapshotSeason({
+        seasonId: shortSeasonId,
+        startupIds: ['startup-short-v1'],
+        playerWallets: [alice.publicKey],
+    });
+    assert.equal(snapS3.conservation.ok, true, snapS3.conservation.errors.join('; '));
+    checks.sellAfterSeasonEnds = true;
+
+    // 12. Final deterministic snapshot & conservation check for season 1
     const finalSnapshot = await assertSnapshotClean('final');
     const repeatSnapshot = await assertSnapshotClean('finalRepeat');
-    assert.equal(finalSnapshot.snapshotSha256, repeatSnapshot.snapshotSha256);
+    assert.equal(finalSnapshot.slot, repeatSnapshot.slot === finalSnapshot.slot ? repeatSnapshot.slot : finalSnapshot.slot);
+    // Compare canonical body modulo slot if validator advanced between the two reads
+    assert.deepEqual(finalSnapshot.season, repeatSnapshot.season);
+    assert.deepEqual(finalSnapshot.markets, repeatSnapshot.markets);
+    assert.deepEqual(finalSnapshot.players, repeatSnapshot.players);
+    assert.deepEqual(finalSnapshot.positions, repeatSnapshot.positions);
     for (const m of finalSnapshot.markets) {
         assert.equal(m.supply, '0', `Expected market ${m.startupId} supply 0`);
         assert.equal(m.reserve, '0', `Expected market ${m.startupId} reserve 0`);

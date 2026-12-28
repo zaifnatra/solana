@@ -55,10 +55,12 @@ fi
 node src/ports.js --check-ports "${RPC_PORT},${WS_PORT},${FAUCET_PORT}"
 
 SCOUT_DIR=${SCOUT_PROGRAM_DIR:-$(cd "$SCRIPT_DIR/.." && pwd)}
-if [[ ! -f "$SCOUT_DIR/Anchor.toml" ]]; then
-    echo "Standalone scout Anchor workspace not found at $SCOUT_DIR/Anchor.toml." >&2
-    echo "Ensure #96's standalone program workspace is present before running real acceptance." >&2
-    exit 2
+if [[ "${SCOUT_NO_BUILD:-0}" != "1" ]]; then
+    if [[ ! -f "$SCOUT_DIR/Anchor.toml" ]]; then
+        echo "Standalone scout Anchor workspace not found at $SCOUT_DIR/Anchor.toml." >&2
+        echo "Ensure #96's standalone program workspace is present before running real acceptance." >&2
+        exit 2
+    fi
 fi
 
 if [[ ! -d "$SCRIPT_DIR/node_modules" ]]; then
@@ -87,21 +89,36 @@ fi
 
 SO_PATH=${SCOUT_SO:-}
 if [[ -z "$SO_PATH" ]]; then
-    SO_PATH=$(find "$SCOUT_DIR/target/deploy" -maxdepth 1 -type f -name '*.so' 2>/dev/null | sort | head -n 1 || true)
+    if [[ -f "$SCOUT_DIR/target/deploy/scout_game.so" ]]; then
+        SO_PATH="$SCOUT_DIR/target/deploy/scout_game.so"
+    else
+        SO_PATH=$(find "$SCOUT_DIR/target/deploy" -maxdepth 1 -type f -name '*.so' 2>/dev/null | sort | head -n 1 || true)
+    fi
 fi
 if [[ -z "$SO_PATH" || ! -f "$SO_PATH" ]]; then
-    echo "Compiled program .so not found under $SCOUT_DIR/target/deploy/." >&2
+    echo "Compiled program .so not found at $SCOUT_DIR/target/deploy/scout_game.so." >&2
     exit 1
 fi
 
-PROGRAM_ID=$(node --input-type=module -e "import { loadIdl } from './src/idl.js'; console.log(loadIdl(process.argv[1]).address);" "$IDL_PATH")
+SO_SHA256=$(shasum -a 256 "$SO_PATH" | awk '{print $1}')
+IDL_INFO=$(node --input-type=module -e "import { loadIdl } from './src/idl.js'; const r = loadIdl(process.argv[1]); console.log(r.address + ' ' + r.idlSha256);" "$IDL_PATH")
+PROGRAM_ID=$(echo "$IDL_INFO" | awk '{print $1}')
+IDL_SHA256=$(echo "$IDL_INFO" | awk '{print $2}')
+
+echo "› program_so: $SO_PATH (sha256: $SO_SHA256)" >&2
+echo "› idl:        $IDL_PATH (sha256: $IDL_SHA256)" >&2
+
+if [[ -n "${SCOUT_EXPECTED_IDL_SHA256:-}" && "$IDL_SHA256" != "$SCOUT_EXPECTED_IDL_SHA256" ]]; then
+    echo "IDL SHA-256 mismatch: expected $SCOUT_EXPECTED_IDL_SHA256, got $IDL_SHA256" >&2
+    exit 1
+fi
 
 # Isolate all validator state, logs, and throwaway keypairs in a per-run temp directory.
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/scout-validator.XXXXXX")
 LEDGER_DIR="$WORK_DIR/ledger"
 VALIDATOR_LOG="$WORK_DIR/validator.log"
 AUTH_KEYPAIR="$WORK_DIR/upgrade-authority.json"
-IDENTITY_KEYPAIR="$WORK_DIR/validator-identity.json"
+MINT_KEYPAIR="$WORK_DIR/faucet-mint.json"
 VALIDATOR_PID=""
 
 cleanup() {
@@ -117,17 +134,17 @@ trap cleanup EXIT INT TERM
 
 solana-keygen new --no-bip39-passphrase --silent --force -o "$AUTH_KEYPAIR" >/dev/null
 UPGRADE_AUTHORITY=$(solana-keygen pubkey "$AUTH_KEYPAIR")
-solana-keygen new --no-bip39-passphrase --silent --force -o "$IDENTITY_KEYPAIR" >/dev/null
-EXPECTED_IDENTITY=$(solana-keygen pubkey "$IDENTITY_KEYPAIR")
+solana-keygen new --no-bip39-passphrase --silent --force -o "$MINT_KEYPAIR" >/dev/null
+MINT_PUBKEY=$(solana-keygen pubkey "$MINT_KEYPAIR")
 
-echo "› starting isolated solana-test-validator ($PROGRAM_ID, identity $EXPECTED_IDENTITY) on $RPC_URL" >&2
+echo "› starting isolated solana-test-validator ($PROGRAM_ID) on $RPC_URL" >&2
 solana-test-validator \
     --reset \
     --quiet \
     --bind-address 127.0.0.1 \
     --rpc-port "$RPC_PORT" \
     --faucet-port "$FAUCET_PORT" \
-    --identity "$IDENTITY_KEYPAIR" \
+    --mint "$MINT_PUBKEY" \
     --ledger "$LEDGER_DIR" \
     --upgradeable-program "$PROGRAM_ID" "$SO_PATH" "$UPGRADE_AUTHORITY" \
     >"$VALIDATOR_LOG" 2>&1 &
@@ -139,7 +156,10 @@ healthy() {
 }
 
 check_owned_identity() {
-    local raw
+    local kp="$LEDGER_DIR/validator-keypair.json"
+    [[ -f "$kp" ]] || return 1
+    local expected raw
+    expected=$(solana-keygen pubkey "$kp")
     raw=$(curl -s "$RPC_URL" -H 'content-type: application/json' \
         -d '{"jsonrpc":"2.0","id":1,"method":"getIdentity"}')
     node --input-type=module -e '
@@ -151,7 +171,7 @@ check_owned_identity() {
             console.error(`Refusing foreign validator on RPC: expected identity ${expected}, got ${actual}`);
             process.exit(3);
         }
-    ' "$EXPECTED_IDENTITY" "$raw"
+    ' "$expected" "$raw"
 }
 
 READY=0
@@ -159,7 +179,8 @@ for _ in $(seq 60); do
     # Verify our owned validator process is still alive before accepting health.
     if ! kill -0 "$VALIDATOR_PID" 2>/dev/null; then
         echo "Owned validator exited early. Log:" >&2
-        cat "$VALIDATOR_LOG" >&2
+        cat "$VALIDATOR_LOG" >&2 || true
+        [[ -f "$LEDGER_DIR/validator.log" ]] && tail -n 60 "$LEDGER_DIR/validator.log" >&2 || true
         exit 1
     fi
     if healthy; then
