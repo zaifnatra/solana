@@ -1,0 +1,16 @@
+{
+  "rpc_reachable": true,
+  "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "program_id": "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU",
+  "program_executable": true,
+  "upgrade_authority": "22222222222222222222222222222222222222222222",
+  "idl_sha256": "c807636e78bff8ef31317fe5e8602a46371e7429f6ffb8ac1b498330a4ceaa6e",
+  "config": {
+    "address": "77777777777777777777777777777777777777777777",
+    "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+    "admin": "33333333333333333333333333333333333333333333",
+    "approver": "44444444444444444444444444444444444444444444",
+    "enroller": "55555555555555555555555555555555555555555555",
+    "pending_admin": null
+  }
+}

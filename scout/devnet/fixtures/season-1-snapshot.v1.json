@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "slot": "310000050",
+  "programId": "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU",
+  "idlSha256": "c807636e78bff8ef31317fe5e8602a46371e7429f6ffb8ac1b498330a4ceaa6e",
+  "season": {
+    "seasonId": "1",
+    "address": "88888888888888888888888888888888888888888888",
+    "buysPaused": true,
+    "feeSink": "2950000",
+    "totalGrants": "20000000000"
+  },
+  "markets": [
+    {
+      "startupId": "startup-alpha",
+      "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "supply": "10",
+      "reserve": "50000000",
+      "fees": "2550000",
+      "maxSupply": "100000",
+      "active": false
+    },
+    {
+      "startupId": "startup-beta",
+      "address": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "supply": "4",
+      "reserve": "8000000",
+      "fees": "400000",
+      "maxSupply": "100000",
+      "active": false
+    }
+  ],
+  "players": [
+    {
+      "signer": "PlayerAlpha111111111111111111111111111111111",
+      "address": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+      "balance": "9947450000",
+      "sequence": "3"
+    },
+    {
+      "signer": "PlayerBeta2222222222222222222222222222222222",
+      "address": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+      "balance": "9991600000",
+      "sequence": "1"
+    }
+  ],
+  "positions": [
+    {
+      "market": "startup-alpha",
+      "player": "PlayerAlpha111111111111111111111111111111111",
+      "address": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+      "quantity": "10"
+    },
+    {
+      "market": "startup-beta",
+      "player": "PlayerBeta2222222222222222222222222222222222",
+      "address": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "quantity": "4"
+    }
+  ],
+  "conservation": {
+    "ok": true,
+    "errors": [],
+    "totals": {
+      "players": 2,
+      "markets": 2,
+      "positions": 2,
+      "totalBalances": "19939050000",
+      "totalReserves": "58000000",
+      "totalMarketFees": "2950000",
+      "feeSink": "2950000",
+      "totalGrants": "20000000000",
+      "accounted": "20000000000"
+    }
+  },
+  "snapshotSha256": "bfc65d1f565f0fde4ea5484aa56c81101bd1ee8c140a21adce584cd5a08cfb8d"
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "slot": "310000120",
+  "programId": "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU",
+  "idlSha256": "c807636e78bff8ef31317fe5e8602a46371e7429f6ffb8ac1b498330a4ceaa6e",
+  "season": {
+    "seasonId": "2",
+    "address": "99999999999999999999999999999999999999999999",
+    "buysPaused": false,
+    "feeSink": "0",
+    "totalGrants": "0"
+  },
+  "markets": [],
+  "players": [],
+  "positions": [],
+  "conservation": {
+    "ok": true,
+    "errors": [],
+    "totals": {
+      "players": 0,
+      "markets": 0,
+      "positions": 0,
+      "totalBalances": "0",
+      "totalReserves": "0",
+      "totalMarketFees": "0",
+      "feeSink": "0",
+      "totalGrants": "0",
+      "accounted": "0"
+    }
+  },
+  "snapshotSha256": "c4fcbada6ebe478dc3ad98c72cffa44633ef28fe286d19c11d58168b81a12aba"
+}
