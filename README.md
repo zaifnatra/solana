@@ -9,6 +9,24 @@ This is the on-chain engine behind [Puul](https://puul.fund/). The hosted app is
 trading with practice funds; its code is [kept privately](docs/OPERATIONS.md). The
 engine is experimental and unaudited, so use it on a local validator or devnet only.
 
+## Where Puul is going
+
+Puul is moving from coins to badges. People mint badges of the artists and startups they
+believe in, so they can flex that they were in the know before a creator blew up. Every
+badge records how early someone came in.
+
+Ratings and rankings are percentiles: the earlier someone is to different startups and
+artists, the higher they stand. Someone who was 7th of 1,400 came in before more than 99%
+of the others. People with a high rating can show that they were tapped in before others.
+Charts show people's ratings and rankings, so everyone can see how niche they are compared
+with others.
+
+There will be no coins to buy or sell. For tax reasons, badges can't be resold either.
+
+Badges are not built yet. Until they are, the hosted app keeps practice trading. This
+engine and [`scout/`](scout/README.md) still use coins, credits and a price curve. They get
+fixes, but no new trading features.
+
 ## Run it
 
 The curve is plain Rust and needs no Solana tools:

@@ -1,5 +1,9 @@
 # Startup discovery game program
 
+> Puul is moving to [badges](../README.md#where-puul-is-going), which have no credits and
+> no price curve. This page describes the program as it is today. Fix it, but add no
+> trading features.
+
 `scout_game` is a free game on Solana test networks. Players get virtual credits,
 buy and sell virtual units of startups on a bonding curve, and keep a dated record
 of what they found first. Credits and units are numbers in this program's accounts.
