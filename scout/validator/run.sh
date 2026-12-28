@@ -101,6 +101,7 @@ WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/scout-validator.XXXXXX")
 LEDGER_DIR="$WORK_DIR/ledger"
 VALIDATOR_LOG="$WORK_DIR/validator.log"
 AUTH_KEYPAIR="$WORK_DIR/upgrade-authority.json"
+IDENTITY_KEYPAIR="$WORK_DIR/validator-identity.json"
 VALIDATOR_PID=""
 
 cleanup() {
@@ -116,14 +117,17 @@ trap cleanup EXIT INT TERM
 
 solana-keygen new --no-bip39-passphrase --silent --force -o "$AUTH_KEYPAIR" >/dev/null
 UPGRADE_AUTHORITY=$(solana-keygen pubkey "$AUTH_KEYPAIR")
+solana-keygen new --no-bip39-passphrase --silent --force -o "$IDENTITY_KEYPAIR" >/dev/null
+EXPECTED_IDENTITY=$(solana-keygen pubkey "$IDENTITY_KEYPAIR")
 
-echo "› starting isolated solana-test-validator ($PROGRAM_ID) on $RPC_URL" >&2
+echo "› starting isolated solana-test-validator ($PROGRAM_ID, identity $EXPECTED_IDENTITY) on $RPC_URL" >&2
 solana-test-validator \
     --reset \
     --quiet \
     --bind-address 127.0.0.1 \
     --rpc-port "$RPC_PORT" \
     --faucet-port "$FAUCET_PORT" \
+    --identity "$IDENTITY_KEYPAIR" \
     --ledger "$LEDGER_DIR" \
     --upgradeable-program "$PROGRAM_ID" "$SO_PATH" "$UPGRADE_AUTHORITY" \
     >"$VALIDATOR_LOG" 2>&1 &
@@ -134,20 +138,45 @@ healthy() {
         -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' | grep -q '"ok"'
 }
 
+check_owned_identity() {
+    local raw
+    raw=$(curl -s "$RPC_URL" -H 'content-type: application/json' \
+        -d '{"jsonrpc":"2.0","id":1,"method":"getIdentity"}')
+    node --input-type=module -e '
+        const expected = process.argv[1];
+        const parsed = JSON.parse(process.argv[2] || "{}");
+        const actual = parsed?.result?.identity;
+        if (!actual) process.exit(1);
+        if (actual !== expected) {
+            console.error(`Refusing foreign validator on RPC: expected identity ${expected}, got ${actual}`);
+            process.exit(3);
+        }
+    ' "$EXPECTED_IDENTITY" "$raw"
+}
+
+READY=0
 for _ in $(seq 60); do
-    if healthy; then
-        break
-    fi
+    # Verify our owned validator process is still alive before accepting health.
     if ! kill -0 "$VALIDATOR_PID" 2>/dev/null; then
-        echo "Validator exited early. Log:" >&2
+        echo "Owned validator exited early. Log:" >&2
         cat "$VALIDATOR_LOG" >&2
         exit 1
+    fi
+    if healthy; then
+        id_rc=0
+        check_owned_identity || id_rc=$?
+        if [[ $id_rc -eq 0 ]]; then
+            READY=1
+            break
+        elif [[ $id_rc -eq 3 ]]; then
+            exit 2
+        fi
     fi
     sleep 0.5
 done
 
-if ! healthy; then
-    echo "Validator did not become healthy on $RPC_URL within 30s. Log:" >&2
+if [[ $READY -ne 1 ]] || ! kill -0 "$VALIDATOR_PID" 2>/dev/null; then
+    echo "Owned validator did not become healthy with expected identity on $RPC_URL within 30s. Log:" >&2
     cat "$VALIDATOR_LOG" >&2
     exit 1
 fi

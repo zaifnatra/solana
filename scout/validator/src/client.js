@@ -528,6 +528,7 @@ export function createGameClient({
                 address: addr.toBase58(),
                 supply: toBigIntField(pickField(acc, 'supply', 'tokenSupply')),
                 reserve: toBigIntField(pickField(acc, 'reserve')),
+                fees: toBigIntField(pickField(acc, 'fees', 'feeSink', 'totalFees')),
                 maxSupply: toBigIntField(pickField(acc, 'maxSupply')),
                 active: Boolean(pickField(acc, 'buysEnabled', 'active')),
             });
@@ -566,11 +567,11 @@ export function createGameClient({
         return canonicalizeSnapshot({
             cluster: 'localnet',
             genesisHash,
-            slot,
+            slot: BigInt(slot).toString(),
             programId: programId.toBase58(),
             idlSha256,
             season: {
-                seasonId: String(seasonId),
+                seasonId: BigInt(seasonId).toString(),
                 address: seasonAddr.toBase58(),
                 buysPaused: Boolean(pickField(seasonAcc, 'buysPaused')),
                 feeSink: toBigIntField(pickField(seasonAcc, 'fees', 'feeSink', 'totalFees')),

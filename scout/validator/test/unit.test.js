@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { PublicKey } from '@solana/web3.js';
 
 import {
     INITIAL_GRANT,
@@ -17,10 +18,15 @@ import {
     reserveForSupply,
     sellRefund,
 } from '../src/curve.js';
-import { canonicalizeSnapshot, verifyConservation } from '../src/snapshot.js';
+import {
+    SNAPSHOT_SCHEMA_VERSION,
+    asciiCompare,
+    canonicalizeSnapshot,
+    validateSnapshot,
+    verifyConservation,
+} from '../src/snapshot.js';
 import { assertLocalRpcUrl, assertPortsFree, isPortFree } from '../src/ports.js';
 import { assertIdlHasSymbols, loadIdl } from '../src/idl.js';
-import { PublicKey } from '@solana/web3.js';
 import {
     configPda,
     enrollmentPda,
@@ -31,6 +37,59 @@ import {
     seasonPda,
     u64Le,
 } from '../src/pda.js';
+
+function makeValidRawSnapshot() {
+    const b1 = quoteBuy(0n, 5n); // startup A, alice buys 5
+    const b2 = quoteBuy(5n, 3n); // startup A, bob buys 3 -> supply 8
+    const b3 = quoteBuy(0n, 4n); // startup B, bob buys 4 -> supply 4
+    const s1 = quoteSell(8n, 2n); // startup A, alice sells 2 -> supply 6
+
+    const aliceBalance = INITIAL_GRANT - b1.total + s1.net;
+    const bobBalance = INITIAL_GRANT - b2.total - b3.total;
+    const marketAFees = b1.fee + b2.fee + s1.fee;
+    const marketBFees = b3.fee;
+    const feeSink = marketAFees + marketBFees;
+
+    return {
+        cluster: 'localnet',
+        genesisHash: 'GenesisHash111111111111111111111111111111111',
+        slot: '18446744073709551615', // u64::MAX preserved as decimal string
+        programId: 'HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU',
+        idlSha256: 'a'.repeat(64),
+        season: {
+            seasonId: '1',
+            address: 'SeasonPDA1',
+            buysPaused: false,
+            feeSink,
+            totalGrants: INITIAL_GRANT * 2n,
+        },
+        markets: [
+            {
+                startupId: 'startup-b',
+                address: 'MarketB',
+                supply: 4n,
+                reserve: reserveForSupply(4n),
+                fees: marketBFees,
+            },
+            {
+                startupId: 'Startup-A',
+                address: 'MarketA',
+                supply: 6n,
+                reserve: reserveForSupply(6n),
+                fees: marketAFees,
+            },
+        ],
+        players: [
+            { signer: 'bob-signer', address: 'BobPDA', balance: bobBalance, sequence: 2n },
+            { signer: 'Alice-signer', address: 'AlicePDA', balance: aliceBalance, sequence: 2n },
+        ],
+        positions: [
+            { market: 'startup-b', player: 'bob-signer', address: 'PosB2', quantity: 4n },
+            { market: 'Startup-A', player: 'bob-signer', address: 'PosA2', quantity: 3n },
+            { market: 'Startup-A', player: 'Alice-signer', address: 'PosA1', quantity: 3n },
+        ],
+    };
+}
 
 test('curve golden vector matches engine/programs/sol_proj/src/curve.rs', () => {
     const buy1 = quoteBuy(0n, 1n);
@@ -76,46 +135,20 @@ test('curve additivity, symmetry, fee rounding, and overflow bounds', () => {
     assert.equal(sellRefund(5n, 6n), null);
 });
 
-test('verifyConservation passes for balanced two-player two-startup snapshot', () => {
-    const b1 = quoteBuy(0n, 5n); // startup A, alice buys 5
-    const b2 = quoteBuy(5n, 3n); // startup A, bob buys 3 -> supply 8
-    const b3 = quoteBuy(0n, 4n); // startup B, bob buys 4 -> supply 4
-    const s1 = quoteSell(8n, 2n); // startup A, alice sells 2 -> supply 6
-
-    const aliceBalance = INITIAL_GRANT - b1.total + s1.net;
-    const bobBalance = INITIAL_GRANT - b2.total - b3.total;
-    const feeSink = b1.fee + b2.fee + b3.fee + s1.fee;
-
-    const raw = {
-        cluster: 'localnet',
-        genesisHash: 'GenesisHash111111111111111111111111111111111',
-        slot: 42,
-        programId: '11111111111111111111111111111111',
-        idlSha256: 'a'.repeat(64),
-        season: {
-            seasonId: 'season-1',
-            address: 'SeasonPDA1',
-            buysPaused: false,
-            feeSink,
-            totalGrants: INITIAL_GRANT * 2n,
-        },
-        markets: [
-            { startupId: 'startup-b', address: 'MarketB', supply: 4n, reserve: reserveForSupply(4n) },
-            { startupId: 'startup-a', address: 'MarketA', supply: 6n, reserve: reserveForSupply(6n) },
-        ],
-        players: [
-            { signer: 'BobSigner', address: 'BobPDA', balance: bobBalance, sequence: 2n },
-            { signer: 'AliceSigner', address: 'AlicePDA', balance: aliceBalance, sequence: 2n },
-        ],
-        positions: [
-            { market: 'startup-b', player: 'BobSigner', address: 'PosB2', quantity: 4n },
-            { market: 'startup-a', player: 'BobSigner', address: 'PosA2', quantity: 3n },
-            { market: 'startup-a', player: 'AliceSigner', address: 'PosA1', quantity: 3n },
-        ],
-    };
-
+test('canonicalizeSnapshot preserves u64 slot string, ASCII order, and deterministic hash', () => {
+    const raw = makeValidRawSnapshot();
     const snap1 = canonicalizeSnapshot(raw);
+    assert.equal(snap1.schemaVersion, SNAPSHOT_SCHEMA_VERSION);
+    assert.equal(snap1.slot, '18446744073709551615');
+    assert.equal(typeof snap1.slot, 'string');
     assert.equal(snap1.conservation.ok, true, snap1.conservation.errors.join('; '));
+
+    // Stable ASCII order: uppercase 'S' (83) sorts before lowercase 's' (115).
+    assert.equal(asciiCompare('B', 'a'), -1);
+    assert.equal(snap1.markets[0].startupId, 'Startup-A');
+    assert.equal(snap1.markets[1].startupId, 'startup-b');
+    assert.equal(snap1.players[0].signer, 'Alice-signer');
+    assert.equal(snap1.players[1].signer, 'bob-signer');
 
     // Reordering input arrays produces the exact same canonical SHA-256 digest.
     const snap2 = canonicalizeSnapshot({
@@ -125,24 +158,78 @@ test('verifyConservation passes for balanced two-player two-startup snapshot', (
         positions: [...raw.positions].reverse(),
     });
     assert.equal(snap1.snapshotSha256, snap2.snapshotSha256);
-    assert.equal(snap1.markets[0].startupId, 'startup-a');
-    assert.equal(snap1.players[0].signer, 'AliceSigner');
+
+    const validated = validateSnapshot(snap1);
+    assert.equal(validated.ok, true, validated.errors.join('; '));
+
+    // Tampered hash fails closed.
+    const tampered = validateSnapshot({ ...snap1, snapshotSha256: '0'.repeat(64) });
+    assert.equal(tampered.ok, false);
+    assert.ok(tampered.errors.some((e) => e.includes('snapshotSha256 mismatch')));
 });
 
-test('verifyConservation catches supply, reserve, and conservation violations', () => {
-    const bad = {
-        season: {
-            feeSink: 0n,
-            totalGrants: INITIAL_GRANT,
-        },
-        markets: [{ startupId: 's1', supply: 2n, reserve: 1n }],
-        players: [{ signer: 'p1', balance: INITIAL_GRANT - 1n }],
-        positions: [{ market: 's1', player: 'p1', quantity: 1n }],
-    };
-    const res = verifyConservation(bad);
-    assert.equal(res.ok, false);
-    assert.ok(res.errors.some((e) => e.includes('reserve mismatch')));
-    assert.ok(res.errors.some((e) => e.includes('supply mismatch')));
+test('snapshot validation fails closed on missing required fields', () => {
+    for (const field of ['cluster', 'genesisHash', 'slot', 'programId', 'idlSha256', 'season']) {
+        const bad = makeValidRawSnapshot();
+        delete bad[field];
+        assert.throws(() => canonicalizeSnapshot(bad), `Expected missing ${field} to throw`);
+        const res = verifyConservation(bad);
+        assert.equal(res.ok, false, `Expected verifyConservation to fail for missing ${field}`);
+    }
+    const missingSeasonAddr = makeValidRawSnapshot();
+    missingSeasonAddr.season.address = '';
+    assert.throws(() => canonicalizeSnapshot(missingSeasonAddr));
+});
+
+test('snapshot validation rejects duplicate keys, orphan zero positions, and fee sink mismatch', () => {
+    // 1. Duplicate market key
+    const dupMarket = makeValidRawSnapshot();
+    dupMarket.markets.push({ ...dupMarket.markets[0], address: 'MarketDup' });
+    assert.equal(verifyConservation(dupMarket).ok, false);
+    assert.ok(verifyConservation(dupMarket).errors.some((e) => e.includes('Duplicate market startupId')));
+
+    // 2. Duplicate player key
+    const dupPlayer = makeValidRawSnapshot();
+    dupPlayer.players.push({ ...dupPlayer.players[0], address: 'PlayerDup' });
+    assert.equal(verifyConservation(dupPlayer).ok, false);
+    assert.ok(verifyConservation(dupPlayer).errors.some((e) => e.includes('Duplicate player signer')));
+
+    // 3. Duplicate position key
+    const dupPos = makeValidRawSnapshot();
+    dupPos.positions.push({ ...dupPos.positions[0], address: 'PosDup', quantity: 0n });
+    assert.equal(verifyConservation(dupPos).ok, false);
+    assert.ok(verifyConservation(dupPos).errors.some((e) => e.includes('Duplicate position key')));
+
+    // 4. Orphan position for unknown market EVEN WITH quantity = 0
+    const orphanZeroMarket = makeValidRawSnapshot();
+    orphanZeroMarket.positions.push({
+        market: 'unknown-market',
+        player: 'Alice-signer',
+        address: 'PosOrphanMarket',
+        quantity: 0n,
+    });
+    const orphanMarketRes = verifyConservation(orphanZeroMarket);
+    assert.equal(orphanMarketRes.ok, false);
+    assert.ok(orphanMarketRes.errors.some((e) => e.includes('Orphan position for unknown market')));
+
+    // 5. Orphan position for unknown player EVEN WITH quantity = 0
+    const orphanZeroPlayer = makeValidRawSnapshot();
+    orphanZeroPlayer.positions.push({
+        market: 'Startup-A',
+        player: 'unknown-player',
+        address: 'PosOrphanPlayer',
+        quantity: 0n,
+    });
+    const orphanPlayerRes = verifyConservation(orphanZeroPlayer);
+    assert.equal(orphanPlayerRes.ok, false);
+    assert.ok(orphanPlayerRes.errors.some((e) => e.includes('Orphan position for unknown player')));
+
+    // 6. Per-market fees sum mismatch against season.feeSink
+    const badFees = makeValidRawSnapshot();
+    badFees.markets[0].fees = badFees.markets[0].fees + 1n;
+    const badFeesRes = verifyConservation(badFees);
+    assert.equal(badFeesRes.ok, false);
+    assert.ok(badFeesRes.errors.some((e) => e.includes('Fee sink mismatch')));
 });
 
 test('ports guard refuses occupied port and allows free port', async () => {
@@ -252,5 +339,3 @@ test('run.sh check-ports refuses an occupied RPC port with exit code 2', async (
         await new Promise((resolve) => server.close(resolve));
     }
 });
-
-
