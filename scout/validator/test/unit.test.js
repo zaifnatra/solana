@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import dgram from 'node:dgram';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,7 +30,9 @@ import {
     assertLocalGenesisHash,
     assertLocalRpcUrl,
     assertPortsFree,
+    assertValidatorPortsFree,
     isPortFree,
+    isUdpPortFree,
 } from '../src/ports.js';
 import { assertIdlHasSymbols, loadIdl } from '../src/idl.js';
 import {
@@ -354,7 +357,7 @@ test('PDA derivation matches scout_game v1 seeds deterministically', () => {
     assert.notEqual(posA.toBase58(), posB.toBase58());
 });
 
-test('run.sh check-ports refuses an occupied RPC port with exit code 2', async () => {
+test('run.sh check-ports refuses an occupied RPC or UDP gossip port with exit code 2', async () => {
     const validatorDir = dirname(dirname(fileURLToPath(import.meta.url)));
     const runSh = join(validatorDir, 'run.sh');
     const server = net.createServer();
@@ -369,6 +372,8 @@ test('run.sh check-ports refuses an occupied RPC port with exit code 2', async (
                         ...process.env,
                         SCOUT_RPC_PORT: String(port),
                         SCOUT_FAUCET_PORT: String(port + 100),
+                        SCOUT_GOSSIP_PORT: String(port + 200),
+                        SCOUT_DYNAMIC_PORT_RANGE: `${port + 201}-${port + 265}`,
                     },
                     stdio: 'pipe',
                 }),
@@ -377,4 +382,52 @@ test('run.sh check-ports refuses an occupied RPC port with exit code 2', async (
     } finally {
         await new Promise((resolve) => server.close(resolve));
     }
+
+    // Also verify UDP occupancy on gossip port fails closed with exit code 2.
+    const udp = dgram.createSocket('udp4');
+    await new Promise((resolve) => udp.bind(0, '0.0.0.0', resolve));
+    const gossipPort = udp.address().port;
+    try {
+        assert.equal(await isUdpPortFree(gossipPort), false);
+        await assert.rejects(
+            () =>
+                assertValidatorPortsFree({
+                    rpcPort: gossipPort + 100,
+                    faucetPort: gossipPort + 110,
+                    gossipPort,
+                    dynamicStart: gossipPort + 1,
+                    dynamicEnd: gossipPort + 40,
+                }),
+            (err) => err.code === 'PORTS_OCCUPIED' && err.message.includes(`${gossipPort}/udp`),
+        );
+        assert.throws(
+            () =>
+                execFileSync(runSh, ['check-ports'], {
+                    env: {
+                        ...process.env,
+                        SCOUT_RPC_PORT: String(gossipPort + 100),
+                        SCOUT_FAUCET_PORT: String(gossipPort + 110),
+                        SCOUT_GOSSIP_PORT: String(gossipPort),
+                        SCOUT_DYNAMIC_PORT_RANGE: `${gossipPort + 1}-${gossipPort + 40}`,
+                    },
+                    stdio: 'pipe',
+                }),
+            (err) => err.status === 2 && String(err.stderr).includes(`${gossipPort}/udp`),
+        );
+    } finally {
+        await new Promise((resolve) => udp.close(resolve));
+    }
+
+    // Self-overlapping dynamic range fails closed before starting.
+    await assert.rejects(
+        () =>
+            assertValidatorPortsFree({
+                rpcPort: 22000,
+                faucetPort: 22120,
+                gossipPort: 22100,
+                dynamicStart: 22101,
+                dynamicEnd: 22165,
+            }),
+        (err) => err.code === 'PORTS_OVERLAP',
+    );
 });

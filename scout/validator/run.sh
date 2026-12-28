@@ -8,12 +8,15 @@
 #   ./run.sh check-ports           Verify the configured RPC, WS, and faucet ports are free.
 #
 # Environment overrides:
-#   SCOUT_PROGRAM_DIR   Path to standalone Anchor workspace (default: ../../scout)
-#   SCOUT_IDL           Path to generated IDL JSON (auto-detected under target/idl/*.json)
-#   SCOUT_SO            Path to compiled .so (auto-detected under target/deploy/*.so)
-#   SCOUT_RPC_PORT      Local RPC port (default: 18899; WS uses RPC_PORT + 1)
-#   SCOUT_FAUCET_PORT   Local faucet port (default: 19900)
-#   SCOUT_NO_BUILD=1    Skip `anchor build` and use prebuilt artifacts in SCOUT_PROGRAM_DIR
+#   SCOUT_PROGRAM_DIR        Path to standalone Anchor workspace (default: ../../scout)
+#   SCOUT_IDL                Path to generated IDL JSON (auto-detected under target/idl/ or programs/scout_game/idl/)
+#   SCOUT_SO                 Path to compiled .so (auto-detected under target/deploy/scout_game.so)
+#   SCOUT_EXPECTED_IDL_SHA256 Optional expected SHA-256 digest of IDL JSON
+#   SCOUT_RPC_PORT           Local RPC port (default: 18899; WS uses RPC_PORT + 1)
+#   SCOUT_FAUCET_PORT        Local faucet port (default: RPC_PORT + 1001, i.e. 19900)
+#   SCOUT_GOSSIP_PORT        Local gossip port (default: RPC_PORT + 201, i.e. 19100)
+#   SCOUT_DYNAMIC_PORT_RANGE Dynamic port range MIN-MAX (default: GOSSIP_PORT+1..GOSSIP_PORT+65)
+#   SCOUT_NO_BUILD=1         Skip `anchor build` and use prebuilt artifacts
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -24,16 +27,24 @@ shift || true
 
 RPC_PORT=${SCOUT_RPC_PORT:-18899}
 WS_PORT=$((RPC_PORT + 1))
-FAUCET_PORT=${SCOUT_FAUCET_PORT:-19900}
+FAUCET_PORT=${SCOUT_FAUCET_PORT:-$((RPC_PORT + 1001))}
+GOSSIP_PORT=${SCOUT_GOSSIP_PORT:-$((RPC_PORT + 201))}
+DEFAULT_DYN_START=$((GOSSIP_PORT + 1))
+DEFAULT_DYN_END=$((GOSSIP_PORT + 65))
+DYNAMIC_PORT_RANGE=${SCOUT_DYNAMIC_PORT_RANGE:-"${DEFAULT_DYN_START}-${DEFAULT_DYN_END}"}
 RPC_URL="http://127.0.0.1:${RPC_PORT}"
 
 if [[ "$mode" == "check-ports" ]]; then
-    node src/ports.js --check-ports "${RPC_PORT},${WS_PORT},${FAUCET_PORT}"
+    node src/ports.js --check-validator \
+        --rpc-port "$RPC_PORT" \
+        --faucet-port "$FAUCET_PORT" \
+        --gossip-port "$GOSSIP_PORT" \
+        --dynamic-range "$DYNAMIC_PORT_RANGE"
     exit 0
 fi
 
 if [[ "$mode" != "accept" ]]; then
-    sed -n '2,15p' "$0"
+    sed -n '2,20p' "$0"
     exit 2
 fi
 
@@ -51,8 +62,13 @@ if [[ "${SCOUT_NO_BUILD:-0}" != "1" ]]; then
     }
 fi
 
-# Always refuse occupied ports before starting anything; never stop unrelated processes.
-node src/ports.js --check-ports "${RPC_PORT},${WS_PORT},${FAUCET_PORT}"
+# Always refuse occupied or self-overlapping ports (TCP + UDP) before starting anything;
+# never stop unrelated processes.
+node src/ports.js --check-validator \
+    --rpc-port "$RPC_PORT" \
+    --faucet-port "$FAUCET_PORT" \
+    --gossip-port "$GOSSIP_PORT" \
+    --dynamic-range "$DYNAMIC_PORT_RANGE"
 
 SCOUT_DIR=${SCOUT_PROGRAM_DIR:-$(cd "$SCRIPT_DIR/.." && pwd)}
 if [[ "${SCOUT_NO_BUILD:-0}" != "1" ]]; then
@@ -137,13 +153,15 @@ UPGRADE_AUTHORITY=$(solana-keygen pubkey "$AUTH_KEYPAIR")
 solana-keygen new --no-bip39-passphrase --silent --force -o "$MINT_KEYPAIR" >/dev/null
 MINT_PUBKEY=$(solana-keygen pubkey "$MINT_KEYPAIR")
 
-echo "› starting isolated solana-test-validator ($PROGRAM_ID) on $RPC_URL" >&2
+echo "› starting isolated solana-test-validator ($PROGRAM_ID) on $RPC_URL (ws:$WS_PORT faucet:$FAUCET_PORT gossip:$GOSSIP_PORT dynamic:$DYNAMIC_PORT_RANGE)" >&2
 solana-test-validator \
     --reset \
     --quiet \
     --bind-address 127.0.0.1 \
     --rpc-port "$RPC_PORT" \
     --faucet-port "$FAUCET_PORT" \
+    --gossip-port "$GOSSIP_PORT" \
+    --dynamic-port-range "$DYNAMIC_PORT_RANGE" \
     --mint "$MINT_PUBKEY" \
     --ledger "$LEDGER_DIR" \
     --upgradeable-program "$PROGRAM_ID" "$SO_PATH" "$UPGRADE_AUTHORITY" \
