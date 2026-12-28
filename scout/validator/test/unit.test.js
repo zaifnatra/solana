@@ -431,3 +431,62 @@ test('run.sh check-ports refuses an occupied RPC or UDP gossip port with exit co
         (err) => err.code === 'PORTS_OVERLAP',
     );
 });
+
+test('validateSnapshot rejects incompatible earlier draft snapshot JSON', () => {
+    const valid = canonicalizeSnapshot(makeValidRawSnapshot());
+    // Earlier draft omitted season.players/available/reserve and used numeric slot
+    const legacyDraft = {
+        ...valid,
+        slot: 42,
+        season: {
+            seasonId: valid.season.seasonId,
+            address: valid.season.address,
+            buysPaused: valid.season.buysPaused,
+            feeSink: valid.season.feeSink,
+            totalGrants: valid.season.totalGrants,
+        },
+    };
+    const res = validateSnapshot(legacyDraft);
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => e.includes('slot must be a canonical u64 decimal string')));
+    assert.ok(res.errors.some((e) => e.includes('season.players')));
+});
+
+test('run.sh accept with SCOUT_NO_BUILD=1 fails closed without both expected SHA-256 digests', () => {
+    const validatorDir = dirname(dirname(fileURLToPath(import.meta.url)));
+    const runSh = join(validatorDir, 'run.sh');
+    const dir = mkdtempSync(join(tmpdir(), 'scout-nobuild-test-'));
+    try {
+        const fakeSo = join(dir, 'scout_game.so');
+        const fakeIdl = join(dir, 'scout_game.json');
+        writeFileSync(fakeSo, 'dummy-so');
+        writeFileSync(
+            fakeIdl,
+            JSON.stringify({
+                address: 'HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU',
+                instructions: [{ name: 'buy' }],
+            }),
+        );
+        assert.throws(
+            () =>
+                execFileSync(runSh, ['accept'], {
+                    env: {
+                        ...process.env,
+                        SCOUT_NO_BUILD: '1',
+                        SCOUT_SO: fakeSo,
+                        SCOUT_IDL: fakeIdl,
+                        SCOUT_RPC_PORT: '23899',
+                        SCOUT_FAUCET_PORT: '24900',
+                        SCOUT_GOSSIP_PORT: '24100',
+                        SCOUT_DYNAMIC_PORT_RANGE: '24101-24165',
+                        SCOUT_EXPECTED_SO_SHA256: '',
+                        SCOUT_EXPECTED_IDL_SHA256: '',
+                    },
+                    stdio: 'pipe',
+                }),
+            (err) => err.status === 2 && String(err.stderr).includes('SCOUT_EXPECTED_SO_SHA256'),
+        );
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

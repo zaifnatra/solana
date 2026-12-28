@@ -8,15 +8,17 @@
 #   ./run.sh check-ports           Verify the configured RPC, WS, and faucet ports are free.
 #
 # Environment overrides:
-#   SCOUT_PROGRAM_DIR        Path to standalone Anchor workspace (default: ../../scout)
-#   SCOUT_IDL                Path to generated IDL JSON (auto-detected under target/idl/ or programs/scout_game/idl/)
-#   SCOUT_SO                 Path to compiled .so (auto-detected under target/deploy/scout_game.so)
-#   SCOUT_EXPECTED_IDL_SHA256 Optional expected SHA-256 digest of IDL JSON
-#   SCOUT_RPC_PORT           Local RPC port (default: 18899; WS uses RPC_PORT + 1)
-#   SCOUT_FAUCET_PORT        Local faucet port (default: RPC_PORT + 1001, i.e. 19900)
-#   SCOUT_GOSSIP_PORT        Local gossip port (default: RPC_PORT + 201, i.e. 19100)
-#   SCOUT_DYNAMIC_PORT_RANGE Dynamic port range MIN-MAX (default: GOSSIP_PORT+1..GOSSIP_PORT+65)
-#   SCOUT_NO_BUILD=1         Skip `anchor build` and use prebuilt artifacts
+#   SCOUT_PROGRAM_DIR         Path to standalone Anchor workspace (default: ../../scout)
+#   SCOUT_IDL                 Path to generated IDL JSON (auto-detected under target/idl/ or programs/scout_game/idl/)
+#   SCOUT_SO                  Path to compiled .so (auto-detected under target/deploy/scout_game.so)
+#   SCOUT_VECTORS             Path to published vectors JSON (auto-detected under programs/scout_game/vectors/v1.json)
+#   SCOUT_EXPECTED_SO_SHA256  Expected SHA-256 of .so (required when SCOUT_NO_BUILD=1)
+#   SCOUT_EXPECTED_IDL_SHA256 Expected SHA-256 of IDL JSON (required when SCOUT_NO_BUILD=1)
+#   SCOUT_RPC_PORT            Local RPC port (default: 18899; WS uses RPC_PORT + 1)
+#   SCOUT_FAUCET_PORT         Local faucet port (default: RPC_PORT + 1001, i.e. 19900)
+#   SCOUT_GOSSIP_PORT         Local gossip port (default: RPC_PORT + 201, i.e. 19100)
+#   SCOUT_DYNAMIC_PORT_RANGE  Dynamic port range MIN-MAX (default: GOSSIP_PORT+1..GOSSIP_PORT+65)
+#   SCOUT_NO_BUILD=1          Skip `anchor build` and use prebuilt artifacts (requires both expected SHA-256 vars)
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -124,9 +126,52 @@ IDL_SHA256=$(echo "$IDL_INFO" | awk '{print $2}')
 echo "› program_so: $SO_PATH (sha256: $SO_SHA256)" >&2
 echo "› idl:        $IDL_PATH (sha256: $IDL_SHA256)" >&2
 
+# Prebuilt inputs must provide checked hashes of BOTH .so and IDL (fail closed).
+if [[ "${SCOUT_NO_BUILD:-0}" == "1" ]]; then
+    if [[ -z "${SCOUT_EXPECTED_SO_SHA256:-}" || -z "${SCOUT_EXPECTED_IDL_SHA256:-}" ]]; then
+        echo "SCOUT_NO_BUILD=1 requires both SCOUT_EXPECTED_SO_SHA256 and SCOUT_EXPECTED_IDL_SHA256." >&2
+        exit 2
+    fi
+fi
+
+if [[ -n "${SCOUT_EXPECTED_SO_SHA256:-}" && "$SO_SHA256" != "$SCOUT_EXPECTED_SO_SHA256" ]]; then
+    echo "Program .so SHA-256 mismatch: expected $SCOUT_EXPECTED_SO_SHA256, got $SO_SHA256" >&2
+    exit 1
+fi
+
 if [[ -n "${SCOUT_EXPECTED_IDL_SHA256:-}" && "$IDL_SHA256" != "$SCOUT_EXPECTED_IDL_SHA256" ]]; then
     echo "IDL SHA-256 mismatch: expected $SCOUT_EXPECTED_IDL_SHA256, got $IDL_SHA256" >&2
     exit 1
+fi
+
+# When building locally, verify generated IDL matches the checked-in companion IDL if present.
+COMPANION_IDL="$SCOUT_DIR/programs/scout_game/idl/scout_game.json"
+if [[ "${SCOUT_NO_BUILD:-0}" != "1" && -f "$COMPANION_IDL" && "$IDL_PATH" != "$COMPANION_IDL" ]]; then
+    COMPANION_SHA256=$(shasum -a 256 "$COMPANION_IDL" | awk '{print $1}')
+    if [[ "$IDL_SHA256" != "$COMPANION_SHA256" ]]; then
+        echo "Generated IDL ($IDL_SHA256) does not match checked-in companion IDL ($COMPANION_SHA256)." >&2
+        exit 1
+    fi
+fi
+
+# Auto-detect companion vectors/v1.json by default unless caller already passed --vectors.
+VECTORS_ARGS=()
+HAS_VECTORS_ARG=0
+for arg in "$@"; do
+    [[ "$arg" == "--vectors" ]] && HAS_VECTORS_ARG=1
+done
+if [[ $HAS_VECTORS_ARG -eq 0 ]]; then
+    VECTORS_PATH=${SCOUT_VECTORS:-}
+    if [[ -z "$VECTORS_PATH" && -f "$SCOUT_DIR/programs/scout_game/vectors/v1.json" ]]; then
+        VECTORS_PATH="$SCOUT_DIR/programs/scout_game/vectors/v1.json"
+    fi
+    if [[ -n "$VECTORS_PATH" ]]; then
+        if [[ ! -f "$VECTORS_PATH" ]]; then
+            echo "Vectors file not found: $VECTORS_PATH" >&2
+            exit 1
+        fi
+        VECTORS_ARGS=(--vectors "$VECTORS_PATH")
+    fi
 fi
 
 # Isolate all validator state, logs, and throwaway keypairs in a per-run temp directory.
@@ -224,4 +269,5 @@ node src/cli.js \
     --rpc-url "$RPC_URL" \
     --idl "$IDL_PATH" \
     --upgrade-authority-keypair "$AUTH_KEYPAIR" \
+    ${VECTORS_ARGS[@]+"${VECTORS_ARGS[@]}"} \
     "$@"

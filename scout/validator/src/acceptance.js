@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { INITIAL_GRANT, quoteBuy, quoteSell } from './curve.js';
 import { enrollmentPda, marketPda, playerPda, positionPda, seasonPda } from './pda.js';
+import { canonicalizeSnapshot, validateSnapshot } from './snapshot.js';
 
 // Mainnet-beta genesis hash (must be refused by initialize_config).
 const MAINNET_GENESIS_HASH = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
@@ -24,6 +25,10 @@ export async function runAcceptance(client) {
         return res;
     };
 
+    // Verify local cluster genesis BEFORE any airdrop or transaction.
+    const genesis = await client.genesisHashBytes();
+    const mainnetBytes = Array.from(new PublicKey(MAINNET_GENESIS_HASH).toBytes());
+
     assert.equal(await client.programDeployed(), true, 'scout_game program is not deployed');
     checks.programDeployed = true;
 
@@ -37,9 +42,6 @@ export async function runAcceptance(client) {
     const bob = Keypair.generate();
     const stranger = Keypair.generate();
     await client.fund(stranger.publicKey, 5);
-
-    const genesis = await client.genesisHashBytes();
-    const mainnetBytes = Array.from(new PublicKey(MAINNET_GENESIS_HASH).toBytes());
 
     // 1. Cluster & authority guards on initialize_config
     const mainnetInit = record(
@@ -851,12 +853,18 @@ export async function runAcceptance(client) {
     // 12. Final deterministic snapshot & conservation check for season 1
     const finalSnapshot = await assertSnapshotClean('final');
     const repeatSnapshot = await assertSnapshotClean('finalRepeat');
-    assert.equal(finalSnapshot.slot, repeatSnapshot.slot === finalSnapshot.slot ? repeatSnapshot.slot : finalSnapshot.slot);
-    // Compare canonical body modulo slot if validator advanced between the two reads
-    assert.deepEqual(finalSnapshot.season, repeatSnapshot.season);
-    assert.deepEqual(finalSnapshot.markets, repeatSnapshot.markets);
-    assert.deepEqual(finalSnapshot.players, repeatSnapshot.players);
-    assert.deepEqual(finalSnapshot.positions, repeatSnapshot.positions);
+    assert.equal(validateSnapshot(finalSnapshot).ok, true, 'finalSnapshot failed strict validateSnapshot');
+    assert.equal(validateSnapshot(repeatSnapshot).ok, true, 'repeatSnapshot failed strict validateSnapshot');
+    // Compare exact canonical SHA-256 hashes for identical state (aligning slot only if validator advanced between reads)
+    const repeatAtSameSlot = canonicalizeSnapshot({
+        ...repeatSnapshot,
+        slot: finalSnapshot.slot,
+    });
+    assert.equal(
+        repeatAtSameSlot.snapshotSha256,
+        finalSnapshot.snapshotSha256,
+        'Repeated canonical snapshot hash diverged for identical on-chain state',
+    );
     for (const m of finalSnapshot.markets) {
         assert.equal(m.supply, '0', `Expected market ${m.startupId} supply 0`);
         assert.equal(m.reserve, '0', `Expected market ${m.startupId} reserve 0`);

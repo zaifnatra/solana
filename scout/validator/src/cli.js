@@ -5,14 +5,17 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { Keypair } from '@solana/web3.js';
 import { loadIdl } from './idl.js';
+import { assertLocalGenesisHash } from './ports.js';
 import { createGameClient } from './client.js';
 import { runAcceptance } from './acceptance.js';
-import { INITIAL_GRANT, quoteBuy, quoteSell } from './curve.js';
+import { INITIAL_GRANT, quoteBuy, quoteSell, reserveForSupply } from './curve.js';
 
-function verifyPublishedVectors(vectorsPath) {
+export function verifyPublishedVectors(vectorsPath) {
     const raw = JSON.parse(readFileSync(vectorsPath, 'utf8'));
     assert.equal(BigInt(raw.initial_grant), INITIAL_GRANT);
-    for (const q of raw.quotes ?? []) {
+
+    const quotes = raw.quotes ?? [];
+    for (const q of quotes) {
         const supply = BigInt(q.supply);
         const amount = BigInt(q.amount);
         const res = q.side === 'buy' ? quoteBuy(supply, amount) : quoteSell(supply, amount);
@@ -22,7 +25,55 @@ function verifyPublishedVectors(vectorsPath) {
         const total = q.side === 'buy' ? res.total : res.net;
         assert.equal(total, BigInt(q.total), `Total mismatch for ${JSON.stringify(q)}`);
     }
-    return { verified: true, quotesChecked: (raw.quotes ?? []).length };
+
+    const history = raw.history ?? [];
+    let available = INITIAL_GRANT;
+    let units = 0n;
+    let supply = 0n;
+    let reserve = 0n;
+    let fees = 0n;
+    let sequence = 1n;
+
+    for (const step of history) {
+        assert.equal(BigInt(step.sequence), sequence, `History sequence mismatch at ${JSON.stringify(step)}`);
+        const amount = BigInt(step.amount);
+        const limit = BigInt(step.limit);
+        if (step.side === 'buy') {
+            const res = quoteBuy(supply, amount);
+            assert.ok(res, `Buy quote returned null for ${JSON.stringify(step)}`);
+            assert.ok(res.total <= limit, `Buy limit exceeded for ${JSON.stringify(step)}`);
+            assert.equal(res.total, BigInt(step.total));
+            available -= res.total;
+            units += amount;
+            supply += amount;
+            reserve += res.gross;
+            fees += res.fee;
+        } else {
+            const res = quoteSell(supply, amount);
+            assert.ok(res, `Sell quote returned null for ${JSON.stringify(step)}`);
+            assert.ok(res.net >= limit, `Sell limit violated for ${JSON.stringify(step)}`);
+            assert.equal(res.net, BigInt(step.total));
+            available += res.net;
+            units -= amount;
+            supply -= amount;
+            reserve -= res.gross;
+            fees += res.fee;
+        }
+        sequence += 1n;
+        assert.equal(available, BigInt(step.available), `History available mismatch at seq ${step.sequence}`);
+        assert.equal(units, BigInt(step.units), `History units mismatch at seq ${step.sequence}`);
+        assert.equal(supply, BigInt(step.supply), `History supply mismatch at seq ${step.sequence}`);
+        assert.equal(reserve, BigInt(step.reserve), `History reserve mismatch at seq ${step.sequence}`);
+        assert.equal(reserve, reserveForSupply(supply), `History reserve integral mismatch at seq ${step.sequence}`);
+        assert.equal(fees, BigInt(step.fees), `History fees mismatch at seq ${step.sequence}`);
+        assert.equal(available + reserve + fees, INITIAL_GRANT, `History conservation mismatch at seq ${step.sequence}`);
+    }
+
+    return {
+        verified: true,
+        quotesChecked: quotes.length,
+        historyStepsChecked: history.length,
+    };
 }
 
 const { values } = parseArgs({
@@ -56,6 +107,10 @@ const client = createGameClient({
     rpcUrl: values['rpc-url'],
     upgradeAuthority,
 });
+
+// Fail closed on public clusters BEFORE any airdrop or transaction.
+const liveGenesis = await client.connection.getGenesisHash();
+assertLocalGenesisHash(liveGenesis);
 
 const result = await runAcceptance(client);
 const output = vectorsResult ? { ...result, vectors: vectorsResult } : result;
