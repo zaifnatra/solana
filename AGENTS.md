@@ -48,17 +48,26 @@ Run commands in the specified directory; there is no root npm or Cargo workspace
 
 ## Verifying a change
 
-All changes must be verified by [Lean](https://lean-lang.org/) and by a different model
-when possible.
+Agents verify all their work with [Lean](https://lean-lang.org/) 4, in every part of the
+repository. A different model also reviews it when possible. Both come on top of the
+checks above and replace none of them.
 
-- **Lean.** State what the change guarantees as Lean 4 theorems, prove them without
-  `sorry`, and commit the proofs with the change. Lean suits the integer math: the curve,
-  fees, limits and solvency. If a proof is about a Lean copy of Rust code, add a test
-  that the copy and the Rust agree.
-- **A different model.** Before the PR is marked ready, a model other than the one that
-  wrote the change reviews it. Fix or answer what it finds.
-- The PR says what each check covered and which model reviewed the change, or why a
-  check was not possible.
+- **Prove what the change guarantees.** State it as Lean theorems and prove them: the
+  curve, fees, limits, solvency, who may sign what, what a failed instruction leaves
+  behind. Commit the proofs with the change, without `sorry`, `admit` or new axioms. A
+  theorem that would also hold for a broken version proves nothing.
+- **Tie the proof to the code.** Lean checks a copy of the logic, not the Rust or
+  JavaScript that runs. Add a test that gives both the same inputs and compares the
+  results.
+- **Say what Lean cannot cover.** Only what cannot be stated in Lean may go without a
+  proof: wording, configuration, and how wallets, validators and networks behave. The PR
+  names the theorems and what they cover, then lists the rest with the check used instead.
+- **Keep proofs in `proofs/`,** one Lake project with a pinned `lean-toolchain`, which CI
+  builds with `lake build`. The first change that needs a proof sets up both.
+- **Only a passing run counts.** Smart App Control stops Lean on some Windows machines.
+  There, push the proofs and wait for CI before calling the change verified.
+- **Get a second opinion.** Before the PR is marked ready, a model other than the one that
+  wrote the change reviews it. Fix or answer what it finds, and name the model in the PR.
 
 ## Constraints and pitfalls
 
