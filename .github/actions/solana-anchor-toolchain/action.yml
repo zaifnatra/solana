@@ -53,7 +53,10 @@ runs:
         ANCHOR_VERSION: ${{ inputs.anchor-version }}
       run: |
         set -euo pipefail
-        sh -c "$(curl -sSfL "https://release.anza.xyz/${SOLANA_VERSION}/install")"
+        installer="$(mktemp)"
+        trap 'rm -f "$installer"' EXIT
+        curl -sSfL -o "$installer" "https://release.anza.xyz/${SOLANA_VERSION}/install"
+        sh "$installer"
         echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
         mkdir -p "$HOME/.local/bin"
         curl -sSfL -o "$HOME/.local/bin/anchor" \
