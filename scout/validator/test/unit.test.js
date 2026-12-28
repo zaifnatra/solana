@@ -18,6 +18,17 @@ import {
 import { canonicalizeSnapshot, verifyConservation } from '../src/snapshot.js';
 import { assertLocalRpcUrl, assertPortsFree, isPortFree } from '../src/ports.js';
 import { assertIdlHasSymbols, loadIdl } from '../src/idl.js';
+import { PublicKey } from '@solana/web3.js';
+import {
+    configPda,
+    enrollmentPda,
+    marketPda,
+    opaqueId32,
+    playerPda,
+    positionPda,
+    seasonPda,
+    u64Le,
+} from '../src/pda.js';
 
 test('curve golden vector matches engine/programs/sol_proj/src/curve.rs', () => {
     const buy1 = quoteBuy(0n, 1n);
@@ -188,3 +199,30 @@ test('loadIdl validates structure, computes digest, and checks symbols', () => {
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('PDA derivation matches scout_game v1 seeds deterministically', () => {
+    const programId = new PublicKey('HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU');
+    const wallet = new PublicKey('11111111111111111111111111111111');
+
+    assert.equal(u64Le(1n).toString('hex'), '0100000000000000');
+    assert.equal(opaqueId32('startup-alpha-v1').length, 32);
+
+    const cfg = configPda(programId);
+    const s1 = seasonPda(programId, 1n);
+    const s2 = seasonPda(programId, 2n);
+    assert.notEqual(s1.toBase58(), s2.toBase58());
+
+    const mA = marketPda(programId, s1, 'startup-alpha-v1');
+    const mB = marketPda(programId, s1, 'startup-beta-v1');
+    assert.notEqual(mA.toBase58(), mB.toBase58());
+
+    const p1 = playerPda(programId, s1, wallet);
+    const e1 = enrollmentPda(programId, s1, 'enroll-1');
+    const posA = positionPda(programId, mA, p1);
+    const posB = positionPda(programId, mB, p1);
+
+    assert.equal(cfg.toBase58(), configPda(programId).toBase58());
+    assert.notEqual(p1.toBase58(), e1.toBase58());
+    assert.notEqual(posA.toBase58(), posB.toBase58());
+});
+

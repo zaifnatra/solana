@@ -72,10 +72,16 @@ fi
 
 IDL_PATH=${SCOUT_IDL:-}
 if [[ -z "$IDL_PATH" ]]; then
-    IDL_PATH=$(find "$SCOUT_DIR/target/idl" -maxdepth 1 -type f -name '*.json' 2>/dev/null | sort | head -n 1 || true)
+    if [[ -f "$SCOUT_DIR/target/idl/scout_game.json" ]]; then
+        IDL_PATH="$SCOUT_DIR/target/idl/scout_game.json"
+    elif [[ -f "$SCOUT_DIR/programs/scout_game/idl/scout_game.json" ]]; then
+        IDL_PATH="$SCOUT_DIR/programs/scout_game/idl/scout_game.json"
+    else
+        IDL_PATH=$(find "$SCOUT_DIR/target/idl" -maxdepth 1 -type f -name '*.json' 2>/dev/null | sort | head -n 1 || true)
+    fi
 fi
 if [[ -z "$IDL_PATH" || ! -f "$IDL_PATH" ]]; then
-    echo "Generated IDL JSON not found under $SCOUT_DIR/target/idl/." >&2
+    echo "Generated IDL JSON not found under $SCOUT_DIR/target/idl/ or $SCOUT_DIR/programs/scout_game/idl/." >&2
     exit 1
 fi
 
