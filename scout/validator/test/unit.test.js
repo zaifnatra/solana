@@ -35,6 +35,7 @@ import {
     isUdpPortFree,
 } from '../src/ports.js';
 import { assertIdlHasSymbols, loadIdl } from '../src/idl.js';
+import { verifyPublishedVectors } from '../src/cli.js';
 import {
     configPda,
     enrollmentPda,
@@ -485,6 +486,61 @@ test('run.sh accept with SCOUT_NO_BUILD=1 fails closed without both expected SHA
                     stdio: 'pipe',
                 }),
             (err) => err.status === 2 && String(err.stderr).includes('SCOUT_EXPECTED_SO_SHA256'),
+        );
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('verifyPublishedVectors rejects empty or wrong-count v1 vector files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scout-vectors-test-'));
+    try {
+        const emptyPath = join(dir, 'empty.json');
+        writeFileSync(
+            emptyPath,
+            JSON.stringify({
+                version: '1',
+                unit: 'microcredits',
+                initial_grant: '10000000000',
+                max_buy: '10000',
+                max_supply: '100000',
+                max_order_lifetime: '60',
+                quotes: [],
+                history: [],
+            }),
+        );
+        assert.throws(
+            () => verifyPublishedVectors(emptyPath),
+            /Expected 20 frozen v1 quote vectors, got 0/,
+        );
+
+        const truncatedPath = join(dir, 'truncated.json');
+        writeFileSync(
+            truncatedPath,
+            JSON.stringify({
+                version: '1',
+                unit: 'microcredits',
+                initial_grant: '10000000000',
+                max_buy: '10000',
+                max_supply: '100000',
+                max_order_lifetime: '60',
+                quotes: [
+                    {
+                        side: 'buy',
+                        supply: '0',
+                        amount: '1',
+                        gross: '500000',
+                        fee: '25000',
+                        total: '525000',
+                        supply_after: '1',
+                    },
+                ],
+                history: [],
+            }),
+        );
+        assert.throws(
+            () => verifyPublishedVectors(truncatedPath),
+            /Expected 20 frozen v1 quote vectors, got 1/,
         );
     } finally {
         rmSync(dir, { recursive: true, force: true });
