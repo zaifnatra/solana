@@ -1,0 +1,71 @@
+# Verification only: builds and tests the game program. Deploys and publishes nothing.
+name: Scout program
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'scout/*'
+      - 'scout/programs/**'
+      - 'engine/programs/sol_proj/src/curve.rs'
+      - '.github/workflows/scout-program.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scout-program-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  program:
+    runs-on: ubuntu-latest
+    env:
+      SOLANA_VERSION: v4.4.2
+      ANCHOR_VERSION: 0.32.3
+    defaults:
+      run:
+        working-directory: scout
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            scout
+            scout/programs/scout_game/program-tests
+          key: solana-${{ env.SOLANA_VERSION }}-anchor-${{ env.ANCHOR_VERSION }}
+
+      - name: Format and lint
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Rules, pricing and golden vectors
+        run: cargo test --workspace --locked
+
+      - name: Install Solana CLI and Anchor
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/$SOLANA_VERSION/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.local/bin"
+          curl -sSfL -o "$HOME/.local/bin/anchor" \
+            "https://github.com/solana-foundation/anchor/releases/download/v$ANCHOR_VERSION/anchor-$ANCHOR_VERSION-x86_64-unknown-linux-gnu"
+          chmod +x "$HOME/.local/bin/anchor"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: anchor build
+
+      - name: IDL matches the checked-in interface
+        run: diff -u programs/scout_game/idl/scout_game.json target/idl/scout_game.json
+
+      - name: Lockfiles unchanged by the build
+        run: git diff --exit-code -- .
+
+      - name: Program tests
+        working-directory: scout/programs/scout_game/program-tests
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked -- --nocapture

@@ -1,0 +1,264 @@
+{
+  "version": "1",
+  "unit": "microcredits",
+  "initial_grant": "10000000000",
+  "max_buy": "10000",
+  "max_supply": "100000",
+  "max_order_lifetime": "60",
+  "quotes": [
+    {
+      "side": "buy",
+      "supply": "0",
+      "amount": "1",
+      "gross": "500000",
+      "fee": "25000",
+      "total": "525000",
+      "supply_after": "1"
+    },
+    {
+      "side": "buy",
+      "supply": "0",
+      "amount": "10",
+      "gross": "50000000",
+      "fee": "2500000",
+      "total": "52500000",
+      "supply_after": "10"
+    },
+    {
+      "side": "buy",
+      "supply": "0",
+      "amount": "137",
+      "gross": "9384500000",
+      "fee": "469225000",
+      "total": "9853725000",
+      "supply_after": "137"
+    },
+    {
+      "side": "buy",
+      "supply": "0",
+      "amount": "138",
+      "gross": "9522000000",
+      "fee": "476100000",
+      "total": "9998100000",
+      "supply_after": "138"
+    },
+    {
+      "side": "buy",
+      "supply": "1",
+      "amount": "1",
+      "gross": "1500000",
+      "fee": "75000",
+      "total": "1575000",
+      "supply_after": "2"
+    },
+    {
+      "side": "buy",
+      "supply": "7",
+      "amount": "13",
+      "gross": "175500000",
+      "fee": "8775000",
+      "total": "184275000",
+      "supply_after": "20"
+    },
+    {
+      "side": "buy",
+      "supply": "137",
+      "amount": "1",
+      "gross": "137500000",
+      "fee": "6875000",
+      "total": "144375000",
+      "supply_after": "138"
+    },
+    {
+      "side": "buy",
+      "supply": "999",
+      "amount": "25",
+      "gross": "25287500000",
+      "fee": "1264375000",
+      "total": "26551875000",
+      "supply_after": "1024"
+    },
+    {
+      "side": "buy",
+      "supply": "0",
+      "amount": "10000",
+      "gross": "50000000000000",
+      "fee": "2500000000000",
+      "total": "52500000000000",
+      "supply_after": "10000"
+    },
+    {
+      "side": "buy",
+      "supply": "90000",
+      "amount": "10000",
+      "gross": "950000000000000",
+      "fee": "47500000000000",
+      "total": "997500000000000",
+      "supply_after": "100000"
+    },
+    {
+      "side": "buy",
+      "supply": "99999",
+      "amount": "1",
+      "gross": "99999500000",
+      "fee": "4999975000",
+      "total": "104999475000",
+      "supply_after": "100000"
+    },
+    {
+      "side": "sell",
+      "supply": "1",
+      "amount": "1",
+      "gross": "500000",
+      "fee": "25000",
+      "total": "475000",
+      "supply_after": "0"
+    },
+    {
+      "side": "sell",
+      "supply": "2",
+      "amount": "1",
+      "gross": "1500000",
+      "fee": "75000",
+      "total": "1425000",
+      "supply_after": "1"
+    },
+    {
+      "side": "sell",
+      "supply": "10",
+      "amount": "10",
+      "gross": "50000000",
+      "fee": "2500000",
+      "total": "47500000",
+      "supply_after": "0"
+    },
+    {
+      "side": "sell",
+      "supply": "20",
+      "amount": "13",
+      "gross": "175500000",
+      "fee": "8775000",
+      "total": "166725000",
+      "supply_after": "7"
+    },
+    {
+      "side": "sell",
+      "supply": "138",
+      "amount": "138",
+      "gross": "9522000000",
+      "fee": "476100000",
+      "total": "9045900000",
+      "supply_after": "0"
+    },
+    {
+      "side": "sell",
+      "supply": "1024",
+      "amount": "25",
+      "gross": "25287500000",
+      "fee": "1264375000",
+      "total": "24023125000",
+      "supply_after": "999"
+    },
+    {
+      "side": "sell",
+      "supply": "10000",
+      "amount": "10000",
+      "gross": "50000000000000",
+      "fee": "2500000000000",
+      "total": "47500000000000",
+      "supply_after": "0"
+    },
+    {
+      "side": "sell",
+      "supply": "100000",
+      "amount": "1",
+      "gross": "99999500000",
+      "fee": "4999975000",
+      "total": "94999525000",
+      "supply_after": "99999"
+    },
+    {
+      "side": "sell",
+      "supply": "100000",
+      "amount": "100000",
+      "gross": "5000000000000000",
+      "fee": "250000000000000",
+      "total": "4750000000000000",
+      "supply_after": "0"
+    }
+  ],
+  "history": [
+    {
+      "sequence": "1",
+      "side": "buy",
+      "amount": "1",
+      "limit": "525000",
+      "total": "525000",
+      "available": "9999475000",
+      "units": "1",
+      "supply": "1",
+      "reserve": "500000",
+      "fees": "25000"
+    },
+    {
+      "sequence": "2",
+      "side": "sell",
+      "amount": "1",
+      "limit": "475000",
+      "total": "475000",
+      "available": "9999950000",
+      "units": "0",
+      "supply": "0",
+      "reserve": "0",
+      "fees": "50000"
+    },
+    {
+      "sequence": "3",
+      "side": "buy",
+      "amount": "40",
+      "limit": "840000000",
+      "total": "840000000",
+      "available": "9159950000",
+      "units": "40",
+      "supply": "40",
+      "reserve": "800000000",
+      "fees": "40050000"
+    },
+    {
+      "sequence": "4",
+      "side": "buy",
+      "amount": "25",
+      "limit": "1378125000",
+      "total": "1378125000",
+      "available": "7781825000",
+      "units": "65",
+      "supply": "65",
+      "reserve": "2112500000",
+      "fees": "105675000"
+    },
+    {
+      "sequence": "5",
+      "side": "sell",
+      "amount": "30",
+      "limit": "1425000000",
+      "total": "1425000000",
+      "available": "9206825000",
+      "units": "35",
+      "supply": "35",
+      "reserve": "612500000",
+      "fees": "180675000"
+    },
+    {
+      "sequence": "6",
+      "side": "sell",
+      "amount": "35",
+      "limit": "581875000",
+      "total": "581875000",
+      "available": "9788700000",
+      "units": "0",
+      "supply": "0",
+      "reserve": "0",
+      "fees": "211300000"
+    }
+  ]
+}
