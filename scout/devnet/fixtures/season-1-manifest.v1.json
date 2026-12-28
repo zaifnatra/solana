@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "abi_version": 1,
+  "cluster": "devnet",
+  "rpc_url": "https://api.devnet.solana.com",
+  "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "program_id": "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU",
+  "program_commit": "998f4a187d043f26a31a0163669566b95abd8448",
+  "idl_sha256": "c807636e78bff8ef31317fe5e8602a46371e7429f6ffb8ac1b498330a4ceaa6e",
+  "binary_sha256": "0d5cd43afc6dc4cd340569710143950f5bebb03b066bac35dd2b0bc63cc9158c",
+  "authorities": {
+    "upgrade_authority": "22222222222222222222222222222222222222222222",
+    "admin": "33333333333333333333333333333333333333333333",
+    "approver": "44444444444444444444444444444444444444444444",
+    "enroller": "55555555555555555555555555555555555555555555",
+    "fee_sponsor": "66666666666666666666666666666666666666666666",
+    "pending_admin": null
+  },
+  "pdas": {
+    "config": "Az9yASPABPHmiYjJKvQVL3eztj2wwMCkAGKR7uVxDtEk",
+    "season": "9GV8TDQzzNfM76rBCfFwkbs1qeMRMHaTkvwtQ2u7f9gd"
+  },
+  "season": {
+    "season_id": "1",
+    "starts_at": 1767225600,
+    "ends_at": 1775001600,
+    "slot_high_water_mark": "310000000",
+    "enrollment_paused": true,
+    "buys_paused": true
+  },
+  "limits": {
+    "initial_grant": "10000000000",
+    "max_buy": "10000",
+    "max_supply": "100000",
+    "max_order_lifetime_secs": "60"
+  },
+  "notes": "Offline fixture for season 1 freeze, rollback, and reset rehearsal. Not a live deployment."
+}
