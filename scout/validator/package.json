@@ -1,0 +1,25 @@
+{
+  "name": "scout-validator",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "accept": "./run.sh accept",
+    "scenario": "node src/cli.js"
+  },
+  "dependencies": {
+    "@coral-xyz/anchor": "^0.32.1",
+    "@solana/web3.js": "^1.98.4",
+    "buffer": "^6.0.3"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "terser": "^5.51.4",
+    "jayson": "^5.1.0",
+    "toml": "^5.0.1",
+    "semver": "^7.7.4",
+    "ws@7": {
+      "utf-8-validate": "^5.0.10"
+    }
+  }
+}
