@@ -1,0 +1,190 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+    INITIAL_GRANT,
+    U64_MAX,
+    buyCost,
+    fee,
+    quoteBuy,
+    quoteSell,
+    reserveForSupply,
+    sellRefund,
+} from '../src/curve.js';
+import { canonicalizeSnapshot, verifyConservation } from '../src/snapshot.js';
+import { assertLocalRpcUrl, assertPortsFree, isPortFree } from '../src/ports.js';
+import { assertIdlHasSymbols, loadIdl } from '../src/idl.js';
+
+test('curve golden vector matches engine/programs/sol_proj/src/curve.rs', () => {
+    const buy1 = quoteBuy(0n, 1n);
+    assert.deepEqual(buy1, {
+        gross: 500_000n,
+        fee: 25_000n,
+        total: 525_000n,
+    });
+
+    const sell1 = quoteSell(1n, 1n);
+    assert.deepEqual(sell1, {
+        gross: 500_000n,
+        fee: 25_000n,
+        net: 475_000n,
+    });
+
+    const afterBalance = INITIAL_GRANT - buy1.total + sell1.net;
+    const feeSink = buy1.fee + sell1.fee;
+    assert.equal(afterBalance, 9_999_950_000n);
+    assert.equal(feeSink, 50_000n);
+    assert.equal(afterBalance + feeSink, INITIAL_GRANT);
+});
+
+test('curve additivity, symmetry, fee rounding, and overflow bounds', () => {
+    assert.equal(buyCost(0n, 10n), 50_000_000n);
+    assert.equal(buyCost(0n, 100n), buyCost(0n, 40n) + buyCost(40n, 60n));
+
+    for (const [supply, amount] of [
+        [0n, 1n],
+        [0n, 1_000n],
+        [7n, 13n],
+        [1_000_000n, 42n],
+    ]) {
+        assert.equal(buyCost(supply, amount), sellRefund(supply + amount, amount));
+    }
+
+    assert.equal(fee(1_000_000n), 50_000n);
+    assert.equal(fee(19n), 0n);
+    assert.equal(fee(U64_MAX), U64_MAX / 20n);
+
+    assert.equal(buyCost(U64_MAX, 1n), null);
+    assert.equal(buyCost(0n, U64_MAX), null);
+    assert.equal(sellRefund(5n, 6n), null);
+});
+
+test('verifyConservation passes for balanced two-player two-startup snapshot', () => {
+    const b1 = quoteBuy(0n, 5n); // startup A, alice buys 5
+    const b2 = quoteBuy(5n, 3n); // startup A, bob buys 3 -> supply 8
+    const b3 = quoteBuy(0n, 4n); // startup B, bob buys 4 -> supply 4
+    const s1 = quoteSell(8n, 2n); // startup A, alice sells 2 -> supply 6
+
+    const aliceBalance = INITIAL_GRANT - b1.total + s1.net;
+    const bobBalance = INITIAL_GRANT - b2.total - b3.total;
+    const feeSink = b1.fee + b2.fee + b3.fee + s1.fee;
+
+    const raw = {
+        cluster: 'localnet',
+        genesisHash: 'GenesisHash111111111111111111111111111111111',
+        slot: 42,
+        programId: '11111111111111111111111111111111',
+        idlSha256: 'a'.repeat(64),
+        season: {
+            seasonId: 'season-1',
+            address: 'SeasonPDA1',
+            buysPaused: false,
+            feeSink,
+            totalGrants: INITIAL_GRANT * 2n,
+        },
+        markets: [
+            { startupId: 'startup-b', address: 'MarketB', supply: 4n, reserve: reserveForSupply(4n) },
+            { startupId: 'startup-a', address: 'MarketA', supply: 6n, reserve: reserveForSupply(6n) },
+        ],
+        players: [
+            { signer: 'BobSigner', address: 'BobPDA', balance: bobBalance, sequence: 2n },
+            { signer: 'AliceSigner', address: 'AlicePDA', balance: aliceBalance, sequence: 2n },
+        ],
+        positions: [
+            { market: 'startup-b', player: 'BobSigner', address: 'PosB2', quantity: 4n },
+            { market: 'startup-a', player: 'BobSigner', address: 'PosA2', quantity: 3n },
+            { market: 'startup-a', player: 'AliceSigner', address: 'PosA1', quantity: 3n },
+        ],
+    };
+
+    const snap1 = canonicalizeSnapshot(raw);
+    assert.equal(snap1.conservation.ok, true, snap1.conservation.errors.join('; '));
+
+    // Reordering input arrays produces the exact same canonical SHA-256 digest.
+    const snap2 = canonicalizeSnapshot({
+        ...raw,
+        markets: [...raw.markets].reverse(),
+        players: [...raw.players].reverse(),
+        positions: [...raw.positions].reverse(),
+    });
+    assert.equal(snap1.snapshotSha256, snap2.snapshotSha256);
+    assert.equal(snap1.markets[0].startupId, 'startup-a');
+    assert.equal(snap1.players[0].signer, 'AliceSigner');
+});
+
+test('verifyConservation catches supply, reserve, and conservation violations', () => {
+    const bad = {
+        season: {
+            feeSink: 0n,
+            totalGrants: INITIAL_GRANT,
+        },
+        markets: [{ startupId: 's1', supply: 2n, reserve: 1n }],
+        players: [{ signer: 'p1', balance: INITIAL_GRANT - 1n }],
+        positions: [{ market: 's1', player: 'p1', quantity: 1n }],
+    };
+    const res = verifyConservation(bad);
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => e.includes('reserve mismatch')));
+    assert.ok(res.errors.some((e) => e.includes('supply mismatch')));
+});
+
+test('ports guard refuses occupied port and allows free port', async () => {
+    const server = net.createServer();
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+
+    try {
+        assert.equal(await isPortFree(port), false);
+        await assert.rejects(
+            () => assertPortsFree([port]),
+            (err) => err.code === 'PORTS_OCCUPIED' && err.occupied.includes(port),
+        );
+    } finally {
+        await new Promise((resolve) => server.close(resolve));
+    }
+
+    assert.equal(await isPortFree(port), true);
+    await assertPortsFree([port]);
+});
+
+test('assertLocalRpcUrl accepts localhost and refuses public clusters', () => {
+    assert.equal(assertLocalRpcUrl('http://127.0.0.1:18899').hostname, '127.0.0.1');
+    assert.equal(assertLocalRpcUrl('http://localhost:8899').hostname, 'localhost');
+    assert.throws(() => assertLocalRpcUrl('https://api.mainnet-beta.solana.com'));
+    assert.throws(() => assertLocalRpcUrl('https://api.devnet.solana.com'));
+    assert.throws(() => assertLocalRpcUrl('not-a-url'));
+});
+
+test('loadIdl validates structure, computes digest, and checks symbols', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scout-idl-test-'));
+    try {
+        const idlPath = join(dir, 'sample.json');
+        writeFileSync(
+            idlPath,
+            JSON.stringify({
+                address: '11111111111111111111111111111111',
+                instructions: [{ name: 'buy_bounded' }, { name: 'sell_bounded' }],
+                accounts: [{ name: 'Season' }],
+                events: [{ name: 'TradeExecuted' }],
+            }),
+        );
+        const loaded = loadIdl(idlPath);
+        assert.equal(loaded.address, '11111111111111111111111111111111');
+        assert.equal(loaded.idlSha256.length, 64);
+
+        assertIdlHasSymbols(loaded.idl, {
+            instructions: ['buyBounded', 'sell_bounded'],
+            accounts: ['season'],
+            events: ['TradeExecuted'],
+        });
+        assert.throws(() =>
+            assertIdlHasSymbols(loaded.idl, { instructions: ['missing_ix'] }),
+        );
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
