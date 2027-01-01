@@ -85,6 +85,16 @@ class DevnetV2Test(unittest.TestCase):
         self.assertTrue(reset["ok"], reset["errors"])
         self.assertTrue(verify_archive_proof(reset["archive_proof"], s1_snap)["ok"])
 
+    def test_manifest_requires_two_free_badges(self) -> None:
+        base = load_fixture("season-1-manifest.v2.json")
+        for limit in ("1", "3"):
+            for field in ("season", "limits"):
+                manifest = copy.deepcopy(base)
+                manifest[field]["free_badge_limit"] = limit
+                result = validate_manifest(manifest)
+                self.assertFalse(result["ok"])
+                self.assertIn(f"{field}.free_badge_limit must be 2", result["errors"])
+
     def test_refuses_mainnet_testnet_and_unknown_networks(self) -> None:
         base = load_fixture("season-1-manifest.v2.json")
 

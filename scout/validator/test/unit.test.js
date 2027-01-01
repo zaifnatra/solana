@@ -368,3 +368,35 @@ test('run.sh accept with SCOUT_NO_BUILD=1 fails closed without both expected SHA
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('run.sh rejects unpinned beta artifacts before starting a validator', () => {
+    const validatorDir = dirname(dirname(fileURLToPath(import.meta.url)));
+    const runSh = join(validatorDir, 'run.sh');
+    const dir = mkdtempSync(join(tmpdir(), 'scout-pin-test-'));
+    try {
+        const fakeSo = join(dir, 'scout_game.so');
+        const fakeIdl = join(dir, 'scout_game.json');
+        writeFileSync(fakeSo, 'dummy-so');
+        writeFileSync(fakeIdl, JSON.stringify({ address: 'WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v', instructions: [{ name: 'back' }] }));
+        assert.throws(
+            () => execFileSync(runSh, ['accept'], {
+                env: {
+                    ...process.env,
+                    SCOUT_NO_BUILD: '1',
+                    SCOUT_SO: fakeSo,
+                    SCOUT_IDL: fakeIdl,
+                    SCOUT_RPC_PORT: '23899',
+                    SCOUT_FAUCET_PORT: '24900',
+                    SCOUT_GOSSIP_PORT: '24100',
+                    SCOUT_DYNAMIC_PORT_RANGE: '24101-24165',
+                    SCOUT_EXPECTED_SO_SHA256: 'provided',
+                    SCOUT_EXPECTED_IDL_SHA256: 'provided',
+                },
+                stdio: 'pipe',
+            }),
+            (err) => err.status === 1 && String(err.stderr).includes('differs from the pinned beta artifacts'),
+        );
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

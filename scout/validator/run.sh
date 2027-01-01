@@ -34,6 +34,9 @@ DEFAULT_DYN_START=$((GOSSIP_PORT + 1))
 DEFAULT_DYN_END=$((GOSSIP_PORT + 65))
 DYNAMIC_PORT_RANGE=${SCOUT_DYNAMIC_PORT_RANGE:-"${DEFAULT_DYN_START}-${DEFAULT_DYN_END}"}
 RPC_URL="http://127.0.0.1:${RPC_PORT}"
+PINNED_PROGRAM_ID="WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v"
+PINNED_IDL_SHA256="31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8"
+PINNED_SO_SHA256="dc331e57fb17534f3382442b309e84adcc5678a4aab579f908ed8f011aa19839"
 
 if [[ "$mode" == "check-ports" ]]; then
     node src/ports.js --check-validator \
@@ -127,6 +130,11 @@ if [[ "${SCOUT_NO_BUILD:-0}" == "1" ]]; then
         echo "SCOUT_NO_BUILD=1 requires both SCOUT_EXPECTED_SO_SHA256 and SCOUT_EXPECTED_IDL_SHA256." >&2
         exit 2
     fi
+fi
+
+if [[ "$PROGRAM_ID" != "$PINNED_PROGRAM_ID" || "$IDL_SHA256" != "$PINNED_IDL_SHA256" || "$SO_SHA256" != "$PINNED_SO_SHA256" ]]; then
+    echo "Scout v2 program ID, IDL, or binary differs from the pinned beta artifacts." >&2
+    exit 1
 fi
 
 if [[ -n "${SCOUT_EXPECTED_SO_SHA256:-}" && "$SO_SHA256" != "$SCOUT_EXPECTED_SO_SHA256" ]]; then

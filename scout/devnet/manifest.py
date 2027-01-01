@@ -21,6 +21,7 @@ from .constants import (
     DEVNET_CLUSTER,
     DEVNET_GENESIS_HASH,
     DEVNET_RPC,
+    DEFAULT_FREE_BADGE_LIMIT,
     FORBIDDEN_CLUSTERS,
     FORBIDDEN_GENESIS_HASHES,
     FORBIDDEN_INSTRUCTION_SUBSTRINGS,
@@ -431,8 +432,8 @@ def validate_manifest(
         season_free_limit = _parse_canonical_u64(
             season.get("free_badge_limit"), "season.free_badge_limit", errors
         )
-        if season_free_limit is not None and season_free_limit == 0:
-            errors.append("season.free_badge_limit must be >= 1")
+        if season_free_limit is not None and season_free_limit != DEFAULT_FREE_BADGE_LIMIT:
+            errors.append(f"season.free_badge_limit must be {DEFAULT_FREE_BADGE_LIMIT}")
         _parse_canonical_u64(season.get("slot_high_water_mark"), "season.slot_high_water_mark", errors)
         starts_at = season.get("starts_at")
         ends_at = season.get("ends_at")
@@ -496,8 +497,8 @@ def validate_manifest(
         lim_free = _parse_canonical_u64(
             limits.get("free_badge_limit"), "limits.free_badge_limit", errors
         )
-        if lim_free is not None and lim_free == 0:
-            errors.append("limits.free_badge_limit must be >= 1")
+        if lim_free is not None and lim_free != DEFAULT_FREE_BADGE_LIMIT:
+            errors.append(f"limits.free_badge_limit must be {DEFAULT_FREE_BADGE_LIMIT}")
         if (
             lim_free is not None
             and season_free_limit is not None
