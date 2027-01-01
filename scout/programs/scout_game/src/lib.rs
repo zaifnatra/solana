@@ -11,7 +11,7 @@ pub mod state;
 use error::GameError;
 use state::*;
 
-declare_id!("3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM");
+declare_id!("WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v");
 
 /// Seeds carry `-v2`, so v2 accounts never collide with v1 layouts.
 #[constant]

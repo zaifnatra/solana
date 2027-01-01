@@ -3,11 +3,11 @@
   "cluster": "devnet",
   "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "slot": "1200",
-  "programId": "3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM",
-  "idlSha256": "7cd1d333e5676e7f91b8245ab786e42eed2639c4a176cce2dc5a4b310a297b53",
+  "programId": "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v",
+  "idlSha256": "31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8",
   "season": {
     "seasonId": "2",
-    "address": "9V3mXP8PPyYj6En6juLR3JuwBse6d6oGSKGiED8HCoVX",
+    "address": "G1PJ7BxxHUJjA14sMYWSYCRmsTWjG477KnYB2eqHCtdM",
     "freeBadgeLimit": "2",
     "enrollmentPaused": false,
     "backingPaused": false,
@@ -19,7 +19,7 @@
   "startups": [
     {
       "startupId": "c5ca2a30ad87f6b5dddafcc05899e2c24cbcd7d7db2a778a60ba035473de3e8b",
-      "address": "AwYthL5zj97fffYKLJfAbV4anYTmVavipMFiT41dyKdX",
+      "address": "Hu7Q1tcQRMUX3tPjmXMqL9h7mEYhFFkp44ykpEfq12Ue",
       "backingEnabled": true,
       "badgeCount": "2",
       "freeBadges": "2",
@@ -27,7 +27,7 @@
     },
     {
       "startupId": "d8803dadb454ef9f0e3fdddcd307bd47e75b21b8f65ee20437eb178dffddec2d",
-      "address": "QA43Vuq7UdebXKgoCwdbqfxPTvpwHApavurD3z9cYyF",
+      "address": "DBTPEhs8qBrMw2EzBz5vsurQAjDJuZM9saCZfm9h3uYb",
       "backingEnabled": true,
       "badgeCount": "1",
       "freeBadges": "1",
@@ -37,13 +37,13 @@
   "players": [
     {
       "signer": "6jMKvUdn2Hm9vE7A4ww8CDvS6chR4zuaowo6y9XeJQsW",
-      "address": "7UdrB7poeZcqQxtmmt48pFm6xeCcbZFKTWV2pnXh8bbj",
+      "address": "AnoasrVTvUnVFJcUv3KXQM8csogFVa2xwsv9QxnADE3b",
       "freeBadgesUsed": "0",
       "extraBadgesUsed": "0"
     },
     {
       "signer": "6r9B9Rmuhb9kkZT68RsuxDyVvravcbMWkjzpdhT6uTsc",
-      "address": "2xgU1WyLYXK6y6ppbJNQH8erMKawZfabuUmkyLvuNFmU",
+      "address": "3QgYa3oA6XzoZyRu2gh1nnqmEHswDtjpdvCoTXStaqbW",
       "freeBadgesUsed": "0",
       "extraBadgesUsed": "0"
     }
@@ -52,7 +52,7 @@
     {
       "startupId": "c5ca2a30ad87f6b5dddafcc05899e2c24cbcd7d7db2a778a60ba035473de3e8b",
       "wallet": "6jMKvUdn2Hm9vE7A4ww8CDvS6chR4zuaowo6y9XeJQsW",
-      "address": "Cnh4voeQ4XZTwjDSMK82MjyjxwL7XFm58wL2npeyHtns",
+      "address": "HiVHpakzUyftG6FhY3Rr1tqj6TbMYsJfPqLMg28633GK",
       "seasonId": "1",
       "number": "1",
       "kind": "free",
@@ -62,7 +62,7 @@
     {
       "startupId": "c5ca2a30ad87f6b5dddafcc05899e2c24cbcd7d7db2a778a60ba035473de3e8b",
       "wallet": "6r9B9Rmuhb9kkZT68RsuxDyVvravcbMWkjzpdhT6uTsc",
-      "address": "8e6K9eKXuh9yaCRr74b1CzrnWoBfZ1CgbvcNp4V1qzqU",
+      "address": "9s89nqkC1P8C3JCjNVudWbA5qkmgR3saR8L2ikBxfYyU",
       "seasonId": "1",
       "number": "2",
       "kind": "free",
@@ -72,7 +72,7 @@
     {
       "startupId": "d8803dadb454ef9f0e3fdddcd307bd47e75b21b8f65ee20437eb178dffddec2d",
       "wallet": "6jMKvUdn2Hm9vE7A4ww8CDvS6chR4zuaowo6y9XeJQsW",
-      "address": "3r5MZXoUpiTNuXYKGxs9eUAvSiLYVA2Jm8YXFvtCxW6q",
+      "address": "J6uqr6KFKDE4jcdPmwvu4o4LoResFG2DyL6mvFGtV6fv",
       "seasonId": "1",
       "number": "1",
       "kind": "free",
@@ -92,5 +92,5 @@
       "totalStartupBadges": "3"
     }
   },
-  "snapshotSha256": "abb725a55f2aee4986dbbc2ba93ed73eb9c00c03bfc4da952f0c5b110f0cdf4f"
+  "snapshotSha256": "e5548c5ee8d0d3e6acbce40dae05cb954c85f8c693cfca75e575343b5f27db24"
 }

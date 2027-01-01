@@ -41,8 +41,8 @@ function makeValidRawSnapshot() {
         cluster: 'localnet',
         genesisHash: 'GenesisHash111111111111111111111111111111111',
         slot: '18446744073709551615',
-        programId: '3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM',
-        idlSha256: '7cd1d333e5676e7f91b8245ab786e42eed2639c4a176cce2dc5a4b310a297b53',
+        programId: 'WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v',
+        idlSha256: '31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8',
         season: {
             seasonId: '1',
             address: 'SeasonPDA1',
@@ -236,14 +236,14 @@ test('loadIdl validates structure, computes digest, and checks v2 symbols', () =
         writeFileSync(
             idlPath,
             JSON.stringify({
-                address: '3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM',
+                address: 'WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v',
                 instructions: [{ name: 'back' }, { name: 'back_extra' }],
                 accounts: [{ name: 'Startup' }, { name: 'Badge' }],
                 events: [{ name: 'BadgeMinted' }],
             }),
         );
         const loaded = loadIdl(idlPath);
-        assert.equal(loaded.address, '3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM');
+        assert.equal(loaded.address, 'WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v');
         assert.equal(loaded.idlSha256.length, 64);
 
         assertIdlHasSymbols(loaded.idl, {
@@ -258,7 +258,7 @@ test('loadIdl validates structure, computes digest, and checks v2 symbols', () =
 });
 
 test('PDA derivation matches scout_game v2 seeds deterministically', () => {
-    const programId = new PublicKey('3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM');
+    const programId = new PublicKey('WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v');
     const wallet = new PublicKey('11111111111111111111111111111111');
 
     assert.equal(u64Le(1n).toString('hex'), '0100000000000000');
@@ -297,9 +297,9 @@ test('run.sh check-ports refuses an occupied RPC or UDP gossip port with exit co
                     env: {
                         ...process.env,
                         SCOUT_RPC_PORT: String(port),
-                        SCOUT_FAUCET_PORT: String(port + 100),
-                        SCOUT_GOSSIP_PORT: String(port + 200),
-                        SCOUT_DYNAMIC_PORT_RANGE: `${port + 201}-${port + 265}`,
+                        SCOUT_FAUCET_PORT: String(port - 100),
+                        SCOUT_GOSSIP_PORT: String(port - 400),
+                        SCOUT_DYNAMIC_PORT_RANGE: `${port - 399}-${port - 335}`,
                     },
                     stdio: 'pipe',
                 }),
@@ -317,11 +317,11 @@ test('run.sh check-ports refuses an occupied RPC or UDP gossip port with exit co
         await assert.rejects(
             () =>
                 assertValidatorPortsFree({
-                    rpcPort: gossipPort + 100,
-                    faucetPort: gossipPort + 110,
+                    rpcPort: gossipPort - 100,
+                    faucetPort: gossipPort - 110,
                     gossipPort,
-                    dynamicStart: gossipPort + 1,
-                    dynamicEnd: gossipPort + 40,
+                    dynamicStart: gossipPort - 50,
+                    dynamicEnd: gossipPort - 11,
                 }),
             (err) => err.code === 'PORTS_OCCUPIED' && err.message.includes(`${gossipPort}/udp`),
         );
@@ -341,7 +341,7 @@ test('run.sh accept with SCOUT_NO_BUILD=1 fails closed without both expected SHA
         writeFileSync(
             fakeIdl,
             JSON.stringify({
-                address: '3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM',
+                address: 'WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v',
                 instructions: [{ name: 'back' }],
             }),
         );

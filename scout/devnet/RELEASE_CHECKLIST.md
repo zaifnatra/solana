@@ -13,14 +13,14 @@ deploys or submits public RPC transactions.
   (`5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d`), testnet, and unknown networks
   are unconditionally rejected.
 - [ ] **Pinned Program & Derived PDAs**:
-  - `program_id` matches pinned `3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM`
+  - `program_id` matches pinned `WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v`
     (distinct from legacy programs and all authority wallets).
   - `pdas.config` and `pdas.season` are cryptographically derived from `program_id`
     (`"config-v2"` and `["season-v2", u64_le(season_id)]`), and `season_id >= 1`.
   - `--no-pin-idl` and `--no-pin-program` are refused for Devnet manifests.
 - [ ] **Frozen ABI / IDL & Binary Binding**:
   - Rebuilt IDL matches pinned SHA-256
-    `7cd1d333e5676e7f91b8245ab786e42eed2639c4a176cce2dc5a4b310a297b53` and
+    `31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8` and
     `idl.address == manifest.program_id`.
   - All 12 v2 instructions, 6 account types, and 5 events are present; no sell,
     transfer, edit, close, withdraw, redeem, or payout instructions exist.

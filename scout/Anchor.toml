@@ -5,7 +5,7 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-scout_game = "3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM"
+scout_game = "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v"
 
 [provider]
 cluster = "localnet"

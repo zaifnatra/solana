@@ -4,9 +4,9 @@
   "cluster": "devnet",
   "rpc_url": "https://api.devnet.solana.com",
   "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
-  "program_id": "3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM",
-  "idl_sha256": "7cd1d333e5676e7f91b8245ab786e42eed2639c4a176cce2dc5a4b310a297b53",
-  "binary_sha256": "a70030b0606fbdb710dd72daeda1c61547cea5382fdb0dd652e5b933f45b90c3",
+  "program_id": "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v",
+  "idl_sha256": "31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8",
+  "binary_sha256": "dc331e57fb17534f3382442b309e84adcc5678a4aab579f908ed8f011aa19839",
   "authorities": {
     "upgrade_authority": "DWrYrbcLn8mNksREHw4w15riaRKCt1qcyydgFM2crhCT",
     "admin": "12fGpA5zT7BL79ABjD2cumsWP8tNW4PvynwsvzCU6WVM",
@@ -17,8 +17,8 @@
     "pending_admin": null
   },
   "pdas": {
-    "config": "8JNkhn3YEKeH89e22v3cs943iB3kGEqFNbeZTsqvvKcS",
-    "season": "9V3mXP8PPyYj6En6juLR3JuwBse6d6oGSKGiED8HCoVX"
+    "config": "6qUR6ohHUFZZzWKnASCrg3ruDzc7FMNYuMuagNxM5Vj8",
+    "season": "G1PJ7BxxHUJjA14sMYWSYCRmsTWjG477KnYB2eqHCtdM"
   },
   "season": {
     "season_id": "2",

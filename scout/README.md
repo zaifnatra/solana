@@ -22,14 +22,14 @@ cmp target/idl/scout_game.json programs/scout_game/idl/scout_game.json
 
 `anchor build` writes an untracked `target/deploy/scout_game-keypair.json`. Load the
 program at its declared ID locally with:
-`solana-test-validator --upgradeable-program 3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM target/deploy/scout_game.so <authority>`.
+`solana-test-validator --upgradeable-program WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v target/deploy/scout_game.so <authority>`.
 Do not run `anchor keys sync`.
 
 ## Interface (v2)
 
-- **Program ID:** `3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM`
+- **Program ID:** `WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v`
 - **Checked-in IDL:** [scout_game.json](programs/scout_game/idl/scout_game.json)
-- **IDL SHA-256:** `7cd1d333e5676e7f91b8245ab786e42eed2639c4a176cce2dc5a4b310a297b53`
+- **IDL SHA-256:** `31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8`
 
 CI fails if `anchor build` produces an IDL that differs from the checked-in file.
 Append new error codes at the end only; account layout changes require new versioned seeds.
