@@ -6,42 +6,34 @@ use anchor_lang::prelude::*;
 pub enum GameError {
     #[msg("Math overflow.")]
     MathOverflow,
-    #[msg("Order quantity is zero or above the limit for one buy.")]
-    InvalidQuantity,
-    #[msg("Order expired; request a fresh quote.")]
-    OrderExpired,
-    #[msg("Order expiry must be within 60 seconds of the chain clock.")]
-    InvalidExpiry,
-    #[msg("Order sequence is not the player's next sequence.")]
-    StaleSequence,
-    #[msg("Buy would exceed the market supply cap.")]
-    SupplyLimitExceeded,
-    #[msg("Execution price exceeds the signed fee-inclusive limit.")]
-    PriceLimitExceeded,
-    #[msg("Not enough available credits.")]
-    InsufficientCredits,
-    #[msg("Not enough units in this position.")]
-    InsufficientUnits,
-    #[msg("Buying is paused. Selling stays open.")]
-    BuysPaused,
-    #[msg("This market is not open for buying.")]
-    MarketNotOpen,
-    #[msg("Enrollment is paused.")]
-    EnrollmentPaused,
-    #[msg("The season has not started or has ended. Selling stays open.")]
-    SeasonNotActive,
-    #[msg("A season needs a nonzero ID and must end after it starts and after now.")]
-    InvalidSeason,
-    #[msg("The identifier must not be all zeros.")]
-    InvalidIdentifier,
-    #[msg("Admin, approver and enroller must be three different nonzero keys.")]
+    #[msg("The genesis hash must be set and must not be mainnet's.")]
+    InvalidCluster,
+    #[msg(
+        "Admin, approver, enroller and extra-badge approver must be four different nonzero keys."
+    )]
     InvalidRoles,
     #[msg("This key may not perform the action.")]
     Unauthorized,
     #[msg("Accounts do not belong together.")]
     AccountMismatch,
-    #[msg("Season or market totals no longer balance.")]
+    #[msg("The identifier must not be all zeros.")]
+    InvalidIdentifier,
+    #[msg("A season needs a nonzero ID, a nonzero free badge limit, and must end after it starts and after now.")]
+    InvalidSeason,
+    #[msg("The season has not started or has ended.")]
+    SeasonNotActive,
+    #[msg("Enrollment is paused for this season.")]
+    EnrollmentPaused,
+    #[msg("Backing is paused for this season.")]
+    BackingPaused,
+    #[msg("This startup is not open for backing.")]
+    StartupNotOpen,
+    #[msg("All free badges for this season have been used.")]
+    FreeBadgeLimitReached,
+    #[msg("Extra badges are not enabled for this season.")]
+    ExtraBadgesDisabled,
+    #[msg("Use all free badges for this season before using an extra badge.")]
+    FreeBadgesRemaining,
+    #[msg("Startup or season badge totals no longer balance.")]
     InvariantViolated,
-    #[msg("The genesis hash must be set and must not be mainnet's.")]
-    InvalidCluster,
 }

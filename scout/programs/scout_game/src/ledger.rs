@@ -1,62 +1,17 @@
-//! Rules that move credits and units. No accounts, CPIs or clock access, so every
-//! rule is unit-tested on plain structs.
+//! Pure state-transition rules for enrollment and badge minting. No accounts,
+//! CPIs or clock access, so every rule is unit-tested on plain structs.
 
 use anchor_lang::prelude::*;
 
 use crate::error::GameError;
-use crate::state::{Market, Player, Position, Season};
+use crate::state::{Badge, BadgeKind, Player, Season, Startup};
 
-pub const MICROCREDITS: u64 = 1_000_000;
-/// 10,000 credits, granted once per player and season.
-pub const INITIAL_GRANT: u64 = 10_000 * MICROCREDITS;
-/// Limit for one buy. Sells have no limit, so any position can exit in one order.
-pub const MAX_BUY: u64 = 10_000;
-pub const MAX_SUPPLY: u64 = 100_000;
-pub const MAX_ORDER_LIFETIME: i64 = 60;
-
-#[derive(Clone, Copy)]
-pub struct Order {
-    pub amount: u64,
-    /// Fee-inclusive: the most a buy may debit or the least a sell may credit.
-    pub limit: u64,
-    pub expires_at: i64,
-    pub sequence: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Fill {
-    /// Curve integral, before the fee.
-    pub gross: u64,
-    pub fee: u64,
-    /// Debited from a buyer or credited to a seller.
-    pub total: u64,
-    pub supply_before: u64,
-    pub supply_after: u64,
-}
+/// Default free badges per player per season.
+pub const DEFAULT_FREE_BADGE_LIMIT: u64 = 2;
 
 fn add(a: u64, b: u64) -> Result<u64> {
     a.checked_add(b)
         .ok_or_else(|| GameError::MathOverflow.into())
-}
-
-/// For totals that can only fall short if the books are already wrong.
-fn take(a: u64, b: u64) -> Result<u64> {
-    a.checked_sub(b)
-        .ok_or_else(|| GameError::InvariantViolated.into())
-}
-
-fn check_order(player: &Player, order: &Order, now: i64) -> Result<()> {
-    require!(order.amount > 0, GameError::InvalidQuantity);
-    require!(order.expires_at > now, GameError::OrderExpired);
-    let latest = now
-        .checked_add(MAX_ORDER_LIFETIME)
-        .ok_or(GameError::MathOverflow)?;
-    require!(order.expires_at <= latest, GameError::InvalidExpiry);
-    require!(
-        order.sequence == player.next_sequence,
-        GameError::StaleSequence
-    );
-    Ok(())
 }
 
 pub fn check_active(season: &Season, now: i64) -> Result<()> {
@@ -67,121 +22,96 @@ pub fn check_active(season: &Season, now: i64) -> Result<()> {
     Ok(())
 }
 
-/// Every instruction that changes a balance ends here.
-pub fn check_books(season: &Season, market: Option<&Market>) -> Result<()> {
-    let held = add(add(season.available, season.reserve)?, season.fees)?;
-    require!(held == season.granted, GameError::InvariantViolated);
-    if let Some(market) = market {
-        let reserve = curve::buy_cost(0, market.supply).ok_or(GameError::MathOverflow)?;
-        require!(market.reserve == reserve, GameError::InvariantViolated);
+/// Checks startup and player badge invariants after every mutation.
+pub fn check_invariants(season: &Season, startup: Option<&Startup>, player: &Player) -> Result<()> {
+    require!(
+        player.free_badges_used <= season.free_badge_limit,
+        GameError::InvariantViolated
+    );
+    if let Some(startup) = startup {
+        let total = add(startup.free_badges, startup.extra_badges)?;
+        require!(total == startup.badge_count, GameError::InvariantViolated);
     }
     Ok(())
 }
 
-/// Gives a new player the one grant. The caller must have just created `player`.
-pub fn grant(season: &mut Season, player: &mut Player, now: i64) -> Result<()> {
+/// Registers a newly created player in an active, unpaused season.
+pub fn enroll(season: &mut Season, player: &mut Player, now: i64) -> Result<()> {
     require!(!season.enrollment_paused, GameError::EnrollmentPaused);
     check_active(season, now)?;
     season.players = add(season.players, 1)?;
-    season.granted = add(season.granted, INITIAL_GRANT)?;
-    season.available = add(season.available, INITIAL_GRANT)?;
-    player.available = INITIAL_GRANT;
-    player.next_sequence = 1;
+    player.free_badges_used = 0;
+    player.extra_badges_used = 0;
     player.enrolled_at = now;
-    check_books(season, None)
+    check_invariants(season, None, player)
 }
 
-pub fn quote_buy(supply: u64, amount: u64) -> Option<Fill> {
-    let gross = curve::buy_cost(supply, amount)?;
-    let fee = curve::fee(gross);
-    Some(Fill {
-        gross,
-        fee,
-        total: gross.checked_add(fee)?,
-        supply_before: supply,
-        supply_after: supply.checked_add(amount)?,
-    })
-}
-
-pub fn quote_sell(supply: u64, amount: u64) -> Option<Fill> {
-    let gross = curve::sell_refund(supply, amount)?;
-    let fee = curve::fee(gross);
-    Some(Fill {
-        gross,
-        fee,
-        total: gross.checked_sub(fee)?,
-        supply_before: supply,
-        supply_after: supply.checked_sub(amount)?,
-    })
-}
-
-pub fn buy(
+/// Mints a free badge for `player` on `startup`.
+pub fn back(
     season: &mut Season,
-    market: &mut Market,
+    startup: &mut Startup,
     player: &mut Player,
-    position: &mut Position,
-    order: &Order,
+    badge: &mut Badge,
     now: i64,
     slot: u64,
-) -> Result<Fill> {
-    check_order(player, order, now)?;
-    require!(order.amount <= MAX_BUY, GameError::InvalidQuantity);
+) -> Result<u64> {
+    require!(!season.backing_paused, GameError::BackingPaused);
     check_active(season, now)?;
-    require!(!season.buys_paused, GameError::BuysPaused);
-    require!(market.buys_enabled, GameError::MarketNotOpen);
+    require!(startup.backing_enabled, GameError::StartupNotOpen);
     require!(
-        add(market.supply, order.amount)? <= market.max_supply.min(MAX_SUPPLY),
-        GameError::SupplyLimitExceeded
-    );
-    let fill = quote_buy(market.supply, order.amount).ok_or(GameError::MathOverflow)?;
-    require!(fill.total <= order.limit, GameError::PriceLimitExceeded);
-    require!(
-        fill.total <= player.available,
-        GameError::InsufficientCredits
+        player.free_badges_used < season.free_badge_limit,
+        GameError::FreeBadgeLimitReached
     );
 
-    player.available = take(player.available, fill.total)?;
-    player.next_sequence = add(player.next_sequence, 1)?;
-    if position.first_bought_slot == 0 {
-        position.first_bought_at = now;
-        position.first_bought_slot = slot;
-    }
-    position.units = add(position.units, order.amount)?;
-    market.supply = fill.supply_after;
-    market.reserve = add(market.reserve, fill.gross)?;
-    market.fees = add(market.fees, fill.fee)?;
-    season.available = take(season.available, fill.total)?;
-    season.reserve = add(season.reserve, fill.gross)?;
-    season.fees = add(season.fees, fill.fee)?;
-    check_books(season, Some(market))?;
-    Ok(fill)
+    let number = add(startup.badge_count, 1)?;
+    startup.badge_count = number;
+    startup.free_badges = add(startup.free_badges, 1)?;
+    player.free_badges_used = add(player.free_badges_used, 1)?;
+    season.free_badges = add(season.free_badges, 1)?;
+
+    badge.season_id = season.season_id;
+    badge.number = number;
+    badge.kind = BadgeKind::Free;
+    badge.backed_at = now;
+    badge.backed_slot = slot;
+
+    check_invariants(season, Some(startup), player)?;
+    Ok(number)
 }
 
-/// Selling ignores the pause, the market switch, the cap and the season's end.
-pub fn sell(
+/// Mints an extra (bought) badge for `player` on `startup`. Caller must have
+/// verified the `extra_approver` signature against `Config`.
+pub fn back_extra(
     season: &mut Season,
-    market: &mut Market,
+    startup: &mut Startup,
     player: &mut Player,
-    position: &mut Position,
-    order: &Order,
+    badge: &mut Badge,
     now: i64,
-) -> Result<Fill> {
-    check_order(player, order, now)?;
-    require!(order.amount <= position.units, GameError::InsufficientUnits);
-    let fill = quote_sell(market.supply, order.amount).ok_or(GameError::MathOverflow)?;
-    require!(fill.total >= order.limit, GameError::PriceLimitExceeded);
+    slot: u64,
+) -> Result<u64> {
+    require!(season.extra_badges_enabled, GameError::ExtraBadgesDisabled);
+    require!(!season.backing_paused, GameError::BackingPaused);
+    check_active(season, now)?;
+    require!(startup.backing_enabled, GameError::StartupNotOpen);
+    require!(
+        player.free_badges_used >= season.free_badge_limit,
+        GameError::FreeBadgesRemaining
+    );
 
-    player.available = add(player.available, fill.total)?;
-    player.next_sequence = add(player.next_sequence, 1)?;
-    position.units = take(position.units, order.amount)?;
-    market.supply = fill.supply_after;
-    market.reserve = take(market.reserve, fill.gross)?;
-    market.fees = add(market.fees, fill.fee)?;
-    season.available = add(season.available, fill.total)?;
-    season.reserve = take(season.reserve, fill.gross)?;
-    season.fees = add(season.fees, fill.fee)?;
-    check_books(season, Some(market))?;
-    Ok(fill)
+    let number = add(startup.badge_count, 1)?;
+    startup.badge_count = number;
+    startup.extra_badges = add(startup.extra_badges, 1)?;
+    player.extra_badges_used = add(player.extra_badges_used, 1)?;
+    season.extra_badges = add(season.extra_badges, 1)?;
+
+    badge.season_id = season.season_id;
+    badge.number = number;
+    badge.kind = BadgeKind::Bought;
+    badge.backed_at = now;
+    badge.backed_slot = slot;
+
+    check_invariants(season, Some(startup), player)?;
+    Ok(number)
 }
 
 #[cfg(test)]
@@ -189,109 +119,58 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_000;
+    const SLOT: u64 = 42;
 
     fn season() -> Season {
         Season {
             season_id: 1,
-            starts_at: 0,
-            ends_at: 1_000_000,
+            starts_at: 100,
+            ends_at: 2_000,
+            free_badge_limit: DEFAULT_FREE_BADGE_LIMIT,
             enrollment_paused: false,
-            buys_paused: false,
+            backing_paused: false,
+            extra_badges_enabled: false,
             players: 0,
-            markets: 0,
-            granted: 0,
-            available: 0,
-            reserve: 0,
-            fees: 0,
+            free_badges: 0,
+            extra_badges: 0,
             bump: 255,
         }
     }
 
-    fn market() -> Market {
-        Market {
-            season: Pubkey::default(),
-            startup_id: [1; 32],
-            supply: 0,
-            reserve: 0,
-            fees: 0,
-            max_supply: MAX_SUPPLY,
-            buys_enabled: true,
+    fn startup(id: u8) -> Startup {
+        Startup {
+            startup_id: [id; 32],
+            backing_enabled: true,
+            badge_count: 0,
+            free_badges: 0,
+            extra_badges: 0,
+            registered_at: 50,
             bump: 255,
         }
     }
 
-    fn blank_player() -> Player {
+    fn blank_player(id: u8) -> Player {
         Player {
             season: Pubkey::default(),
-            wallet: Pubkey::default(),
-            enrollment_id: [1; 32],
-            available: 0,
-            next_sequence: 0,
+            wallet: Pubkey::new_from_array([id; 32]),
+            enrollment_id: [id; 32],
+            free_badges_used: 0,
+            extra_badges_used: 0,
             enrolled_at: 0,
             bump: 255,
         }
     }
 
-    fn position() -> Position {
-        Position {
-            market: Pubkey::default(),
-            player: Pubkey::default(),
-            units: 0,
-            first_bought_at: 0,
-            first_bought_slot: 0,
+    fn blank_badge() -> Badge {
+        Badge {
+            startup: Pubkey::default(),
+            wallet: Pubkey::default(),
+            season_id: 0,
+            number: 0,
+            kind: BadgeKind::Free,
+            backed_at: 0,
+            backed_slot: 0,
             bump: 255,
-        }
-    }
-
-    struct Game {
-        season: Season,
-        market: Market,
-        player: Player,
-        position: Position,
-    }
-
-    impl Game {
-        fn new() -> Self {
-            let (mut season, mut player) = (season(), blank_player());
-            grant(&mut season, &mut player, NOW).unwrap();
-            Game {
-                season,
-                market: market(),
-                player,
-                position: position(),
-            }
-        }
-
-        fn order(&self, amount: u64, limit: u64) -> Order {
-            Order {
-                amount,
-                limit,
-                expires_at: NOW + 30,
-                sequence: self.player.next_sequence,
-            }
-        }
-
-        fn buy(&mut self, order: Order, now: i64) -> Result<Fill> {
-            buy(
-                &mut self.season,
-                &mut self.market,
-                &mut self.player,
-                &mut self.position,
-                &order,
-                now,
-                7,
-            )
-        }
-
-        fn sell(&mut self, order: Order, now: i64) -> Result<Fill> {
-            sell(
-                &mut self.season,
-                &mut self.market,
-                &mut self.player,
-                &mut self.position,
-                &order,
-                now,
-            )
         }
     }
 
@@ -300,318 +179,219 @@ mod tests {
     }
 
     #[test]
-    fn one_unit_round_trip() {
-        let mut game = Game::new();
-        let bought = game.buy(game.order(1, 525_000), NOW).unwrap();
+    fn free_badge_limit_and_extra_path() {
+        let mut s = season();
+        let mut p = blank_player(1);
+        enroll(&mut s, &mut p, NOW).unwrap();
+        assert_eq!(s.players, 1);
+        assert_eq!(p.enrolled_at, NOW);
+
+        let mut st1 = startup(1);
+        let mut st2 = startup(2);
+        let mut st3 = startup(3);
+        let mut b1 = blank_badge();
+        let mut b2 = blank_badge();
+        let mut b3 = blank_badge();
+
+        // Extra badge refused while disabled and while free badges remain.
+        fails(
+            back_extra(&mut s, &mut st1, &mut p, &mut b1, NOW, SLOT),
+            GameError::ExtraBadgesDisabled,
+        );
+        s.extra_badges_enabled = true;
+        fails(
+            back_extra(&mut s, &mut st1, &mut p, &mut b1, NOW, SLOT),
+            GameError::FreeBadgesRemaining,
+        );
+        s.extra_badges_enabled = false;
+
+        // First two free badges succeed.
         assert_eq!(
-            (bought.gross, bought.fee, bought.total),
-            (500_000, 25_000, 525_000)
+            back(&mut s, &mut st1, &mut p, &mut b1, NOW, SLOT).unwrap(),
+            1
         );
-        let sold = game.sell(game.order(1, 475_000), NOW).unwrap();
-        assert_eq!(sold.total, 475_000);
-        assert_eq!(game.player.available, 9_999_950_000);
-        assert_eq!(game.season.fees, 50_000);
-        assert_eq!(game.player.next_sequence, 3);
-        assert_eq!(game.position.first_bought_at, NOW);
+        assert_eq!(b1.kind, BadgeKind::Free);
+        assert_eq!(b1.number, 1);
+        assert_eq!(b1.backed_at, NOW);
+        assert_eq!(b1.backed_slot, SLOT);
+        assert_eq!(b1.season_id, 1);
+
+        assert_eq!(
+            back(&mut s, &mut st2, &mut p, &mut b2, NOW + 1, SLOT + 1).unwrap(),
+            1
+        );
+        assert_eq!(p.free_badges_used, 2);
+        assert_eq!(s.free_badges, 2);
+
+        // Third free badge fails.
+        fails(
+            back(&mut s, &mut st3, &mut p, &mut b3, NOW + 2, SLOT + 2),
+            GameError::FreeBadgeLimitReached,
+        );
+
+        // Extra badge fails while disabled, succeeds once enabled.
+        fails(
+            back_extra(&mut s, &mut st3, &mut p, &mut b3, NOW + 2, SLOT + 2),
+            GameError::ExtraBadgesDisabled,
+        );
+        s.extra_badges_enabled = true;
+        assert_eq!(
+            back_extra(&mut s, &mut st3, &mut p, &mut b3, NOW + 3, SLOT + 3).unwrap(),
+            1
+        );
+        assert_eq!(b3.kind, BadgeKind::Bought);
+        assert_eq!(p.extra_badges_used, 1);
+        assert_eq!(s.extra_badges, 1);
+        assert_eq!(st3.badge_count, 1);
+        assert_eq!(st3.extra_badges, 1);
+        assert_eq!(st3.free_badges, 0);
     }
 
     #[test]
-    fn limits_pass_at_equality_and_fail_one_microcredit_beyond() {
-        let mut game = Game::new();
-        fails(
-            game.buy(game.order(1, 524_999), NOW),
-            GameError::PriceLimitExceeded,
-        );
-        game.buy(game.order(1, 525_000), NOW).unwrap();
-        fails(
-            game.sell(game.order(1, 475_001), NOW),
-            GameError::PriceLimitExceeded,
-        );
-        game.sell(game.order(1, 475_000), NOW).unwrap();
-    }
+    fn season_boundaries_and_pauses() {
+        let mut s = season();
+        let mut p = blank_player(1);
+        let mut st = startup(1);
+        let mut b = blank_badge();
 
-    #[test]
-    fn quantity_and_balance_bounds() {
-        let mut game = Game::new();
-        for amount in [0, MAX_BUY + 1, u64::MAX] {
-            fails(
-                game.buy(game.order(amount, u64::MAX), NOW),
-                GameError::InvalidQuantity,
-            );
-        }
-        fails(game.sell(game.order(0, 0), NOW), GameError::InvalidQuantity);
+        // Before start
+        fails(enroll(&mut s, &mut p, 99), GameError::SeasonNotActive);
+        // At exact start
+        enroll(&mut s, &mut p, 100).unwrap();
+        // At exact end (half-open [starts_at, ends_at))
         fails(
-            game.buy(game.order(139, u64::MAX), NOW),
-            GameError::InsufficientCredits,
+            back(&mut s, &mut st, &mut p, &mut b, 2_000, SLOT),
+            GameError::SeasonNotActive,
         );
-        game.buy(game.order(138, u64::MAX), NOW).unwrap();
-        assert_eq!(game.player.available, 1_900_000);
-        for amount in [139, u64::MAX] {
-            fails(
-                game.sell(game.order(amount, 0), NOW),
-                GameError::InsufficientUnits,
-            );
-        }
-    }
+        // One second before end
+        back(&mut s, &mut st, &mut p, &mut b, 1_999, SLOT).unwrap();
 
-    #[test]
-    fn expiry_and_sequence() {
-        let mut game = Game::new();
-        let mut order = game.order(1, u64::MAX);
-        for (expires_at, error) in [
-            (NOW - 1, GameError::OrderExpired),
-            (NOW, GameError::OrderExpired),
-            (NOW + 61, GameError::InvalidExpiry),
-        ] {
-            order.expires_at = expires_at;
-            fails(game.buy(order, NOW), error);
-        }
-        order.expires_at = NOW + 60;
-        for sequence in [0, 2, u64::MAX] {
-            order.sequence = sequence;
-            fails(game.buy(order, NOW), GameError::StaleSequence);
-        }
-        order.sequence = 1;
-        game.buy(order, NOW).unwrap();
-        fails(game.buy(order, NOW), GameError::StaleSequence);
-        fails(game.sell(order, NOW), GameError::StaleSequence);
-    }
-
-    #[test]
-    fn overflow_is_an_error() {
-        let mut game = Game::new();
-        game.market.supply = u64::MAX;
+        // Pauses
+        s.enrollment_paused = true;
         fails(
-            game.buy(game.order(1, u64::MAX), NOW),
-            GameError::MathOverflow,
-        );
-        let mut game = Game::new();
-        game.player.next_sequence = u64::MAX;
-        fails(
-            game.buy(game.order(1, u64::MAX), NOW),
-            GameError::MathOverflow,
-        );
-        let mut season = season();
-        season.granted = u64::MAX;
-        fails(
-            grant(&mut season, &mut blank_player(), NOW),
-            GameError::MathOverflow,
-        );
-    }
-
-    #[test]
-    fn only_buying_and_enrolling_can_be_stopped() {
-        let mut game = Game::new();
-        game.buy(game.order(4, u64::MAX), NOW).unwrap();
-
-        game.market.max_supply = 3;
-        fails(
-            game.buy(game.order(1, u64::MAX), NOW),
-            GameError::SupplyLimitExceeded,
-        );
-        game.sell(game.order(1, 0), NOW).unwrap();
-
-        game.market.buys_enabled = false;
-        fails(
-            game.buy(game.order(1, u64::MAX), NOW),
-            GameError::MarketNotOpen,
-        );
-        game.sell(game.order(1, 0), NOW).unwrap();
-
-        game.season.buys_paused = true;
-        game.season.enrollment_paused = true;
-        fails(
-            game.buy(game.order(1, u64::MAX), NOW),
-            GameError::BuysPaused,
-        );
-        fails(
-            grant(&mut game.season, &mut blank_player(), NOW),
+            enroll(&mut s, &mut blank_player(2), NOW),
             GameError::EnrollmentPaused,
         );
-        game.sell(game.order(1, 0), NOW).unwrap();
+        s.backing_paused = true;
+        fails(
+            back(
+                &mut s,
+                &mut startup(2),
+                &mut p,
+                &mut blank_badge(),
+                NOW,
+                SLOT,
+            ),
+            GameError::BackingPaused,
+        );
+        s.backing_paused = false;
 
-        game.season.ends_at = NOW;
-        game.season.enrollment_paused = false;
+        // Closed startup
+        let mut closed = startup(3);
+        closed.backing_enabled = false;
         fails(
-            game.buy(game.order(1, u64::MAX), NOW),
-            GameError::SeasonNotActive,
+            back(&mut s, &mut closed, &mut p, &mut blank_badge(), NOW, SLOT),
+            GameError::StartupNotOpen,
         );
-        fails(
-            grant(&mut game.season, &mut blank_player(), NOW),
-            GameError::SeasonNotActive,
-        );
-        game.sell(game.order(1, 0), NOW).unwrap();
-        assert_eq!(game.market.supply, 0);
-        assert_eq!(game.market.reserve, 0);
     }
 
     #[test]
-    fn wrong_books_are_rejected() {
-        let mut game = Game::new();
-        game.season.fees += 1;
+    fn overflow_and_invariant_checks() {
+        let mut s = season();
+        let mut p = blank_player(1);
+        enroll(&mut s, &mut p, NOW).unwrap();
+        let mut st = startup(1);
+        st.badge_count = u64::MAX;
         fails(
-            game.buy(game.order(1, u64::MAX), NOW),
-            GameError::InvariantViolated,
+            back(&mut s, &mut st, &mut p, &mut blank_badge(), NOW, SLOT),
+            GameError::MathOverflow,
         );
-        let mut game = Game::new();
-        game.market.reserve = 1;
+
+        let mut bad_st = startup(2);
+        bad_st.free_badges = 1;
+        bad_st.badge_count = 0;
         fails(
-            game.buy(game.order(1, u64::MAX), NOW),
+            back(&mut s, &mut bad_st, &mut p, &mut blank_badge(), NOW, SLOT),
             GameError::InvariantViolated,
         );
     }
 
-    /// Random histories against a reference model that prices each unit by itself
-    /// (`500_000 * (2s + 1)`) instead of using the curve file.
     #[test]
-    fn random_histories_match_an_independent_model() {
-        const PLAYERS: usize = 4;
-        const MARKETS: usize = 3;
-        for seed in 1..=100u64 {
-            let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    fn random_histories_match_reference_model() {
+        const PLAYERS: usize = 6;
+        const STARTUPS: usize = 5;
+        for seed in 1..=50u64 {
+            let mut rng = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
             let mut next = |limit: u64| {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                state % limit
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                rng % limit
             };
-            let mut season = season();
-            let mut players: Vec<Player> = (0..PLAYERS).map(|_| blank_player()).collect();
-            for player in &mut players {
-                grant(&mut season, player, NOW).unwrap();
+            let mut s = season();
+            let mut players: Vec<Player> =
+                (0..PLAYERS).map(|i| blank_player(i as u8 + 1)).collect();
+            for p in &mut players {
+                enroll(&mut s, p, NOW).unwrap();
             }
-            let mut markets: Vec<Market> = (0..MARKETS).map(|_| market()).collect();
-            let mut positions = vec![[(); MARKETS].map(|_| position()); PLAYERS];
-            let mut cash = [10_000_000_000u128; PLAYERS];
-            let mut sinks = [0u128; MARKETS];
-            let unit = |s: u64| 500_000u128 * (2 * s as u128 + 1);
-            let (mut buys, mut sells) = (0, 0);
+            let mut startups: Vec<Startup> = (0..STARTUPS).map(|i| startup(i as u8 + 1)).collect();
+            let mut badges: Vec<Vec<Option<Badge>>> = vec![vec![None; STARTUPS]; PLAYERS];
 
-            for step in 0..400 + PLAYERS * MARKETS {
-                let exit = step.checked_sub(400);
-                let (p, m) = match exit {
-                    Some(i) => (i % PLAYERS, i / PLAYERS),
-                    None => (next(PLAYERS as u64) as usize, next(MARKETS as u64) as usize),
-                };
-                let supply = markets[m].supply;
-                let held = positions[p][m].units;
-                let is_buy = exit.is_none() && next(2) == 0;
-                let amount = if exit.is_some() { held } else { 1 + next(40) };
-                if amount == 0 {
+            for step in 0..100u64 {
+                if step == 40 {
+                    s.extra_badges_enabled = true;
+                }
+                let p_idx = next(PLAYERS as u64) as usize;
+                let st_idx = next(STARTUPS as u64) as usize;
+                if badges[p_idx][st_idx].is_some() {
                     continue;
                 }
-                let order = Order {
-                    amount,
-                    limit: if is_buy { u64::MAX } else { 0 },
-                    expires_at: NOW + 1,
-                    sequence: players[p].next_sequence,
-                };
-                if is_buy {
-                    let gross: u128 = (supply..supply + amount).map(unit).sum();
-                    let fee = gross / 20;
-                    let result = buy(
-                        &mut season,
-                        &mut markets[m],
-                        &mut players[p],
-                        &mut positions[p][m],
-                        &order,
-                        NOW,
-                        1,
-                    );
-                    if gross + fee > cash[p] {
-                        fails(result, GameError::InsufficientCredits);
-                    } else {
-                        result.unwrap();
-                        cash[p] -= gross + fee;
-                        sinks[m] += fee;
-                        buys += 1;
-                    }
+                let use_extra = next(2) == 1;
+                let mut b = blank_badge();
+                let res = if use_extra {
+                    back_extra(
+                        &mut s,
+                        &mut startups[st_idx],
+                        &mut players[p_idx],
+                        &mut b,
+                        NOW + step as i64,
+                        SLOT + step,
+                    )
                 } else {
-                    let result = sell(
-                        &mut season,
-                        &mut markets[m],
-                        &mut players[p],
-                        &mut positions[p][m],
-                        &order,
-                        NOW,
-                    );
-                    if amount > held {
-                        fails(result, GameError::InsufficientUnits);
-                    } else {
-                        result.unwrap();
-                        let gross: u128 = (supply - amount..supply).map(unit).sum();
-                        let fee = gross / 20;
-                        cash[p] += gross - fee;
-                        sinks[m] += fee;
-                        sells += 1;
-                    }
+                    back(
+                        &mut s,
+                        &mut startups[st_idx],
+                        &mut players[p_idx],
+                        &mut b,
+                        NOW + step as i64,
+                        SLOT + step,
+                    )
+                };
+                if res.is_ok() {
+                    badges[p_idx][st_idx] = Some(b);
                 }
-
-                let mut held_credits = 0u128;
-                for (i, player) in players.iter().enumerate() {
-                    assert_eq!(player.available as u128, cash[i], "seed {seed}");
-                    held_credits += cash[i];
-                }
-                assert_eq!(season.available as u128, held_credits);
-                for (i, market) in markets.iter().enumerate() {
-                    let units: u64 = positions.iter().map(|row| row[i].units).sum();
-                    assert_eq!(market.supply, units, "seed {seed}");
-                    let reserve: u128 = (0..units).map(unit).sum();
-                    assert_eq!(market.reserve as u128, reserve, "seed {seed}");
-                    assert_eq!(market.fees as u128, sinks[i], "seed {seed}");
-                    held_credits += reserve + sinks[i];
-                }
-                assert_eq!(held_credits, PLAYERS as u128 * 10_000_000_000);
             }
-            assert!(buys > 0 && sells > 0);
-            assert!(markets.iter().all(|m| m.supply == 0 && m.reserve == 0));
-            assert_eq!(season.reserve, 0);
-        }
-    }
 
-    /// `vectors/v1.json` is what other clients test against. Its numbers were
-    /// computed outside this crate.
-    #[test]
-    fn published_vectors_match() {
-        let file: serde_json::Value =
-            serde_json::from_str(include_str!("../vectors/v1.json")).unwrap();
-        let int = |v: &serde_json::Value| v.as_str().unwrap().parse::<u64>().unwrap();
-        assert_eq!(int(&file["initial_grant"]), INITIAL_GRANT);
-        assert_eq!(int(&file["max_buy"]), MAX_BUY);
-        assert_eq!(int(&file["max_supply"]), MAX_SUPPLY);
-        assert_eq!(int(&file["max_order_lifetime"]), MAX_ORDER_LIFETIME as u64);
-        let quotes = file["quotes"].as_array().unwrap();
-        assert!(quotes.len() > 10);
-        for q in quotes {
-            let (supply, amount) = (int(&q["supply"]), int(&q["amount"]));
-            let fill = match q["side"].as_str().unwrap() {
-                "buy" => quote_buy(supply, amount),
-                _ => quote_sell(supply, amount),
+            // Verify every startup's badge numbers form 1..=badge_count without gaps.
+            let mut total_free = 0u64;
+            let mut total_extra = 0u64;
+            for (st_idx, st) in startups.iter().enumerate() {
+                let mut nums: Vec<u64> = badges
+                    .iter()
+                    .filter_map(|row| row[st_idx].as_ref().map(|b| b.number))
+                    .collect();
+                nums.sort_unstable();
+                let expected: Vec<u64> = (1..=st.badge_count).collect();
+                assert_eq!(nums, expected, "seed {seed} startup {st_idx}");
+                assert_eq!(st.free_badges + st.extra_badges, st.badge_count);
+                total_free += st.free_badges;
+                total_extra += st.extra_badges;
             }
-            .unwrap();
-            assert_eq!(fill.gross, int(&q["gross"]), "{q}");
-            assert_eq!(fill.fee, int(&q["fee"]), "{q}");
-            assert_eq!(fill.total, int(&q["total"]), "{q}");
-            assert_eq!(fill.supply_after, int(&q["supply_after"]), "{q}");
-        }
-
-        let mut game = Game::new();
-        let history = file["history"].as_array().unwrap();
-        assert!(history.len() > 3);
-        for step in history {
-            let order = game.order(int(&step["amount"]), int(&step["limit"]));
-            assert_eq!(order.sequence, int(&step["sequence"]));
-            let fill = match step["side"].as_str().unwrap() {
-                "buy" => game.buy(order, NOW),
-                _ => game.sell(order, NOW),
+            assert_eq!(s.free_badges, total_free);
+            assert_eq!(s.extra_badges, total_extra);
+            for p in &players {
+                assert!(p.free_badges_used <= s.free_badge_limit);
             }
-            .unwrap();
-            assert_eq!(fill.total, int(&step["total"]), "{step}");
-            assert_eq!(game.player.available, int(&step["available"]), "{step}");
-            assert_eq!(game.position.units, int(&step["units"]), "{step}");
-            assert_eq!(game.market.supply, int(&step["supply"]), "{step}");
-            assert_eq!(game.market.reserve, int(&step["reserve"]), "{step}");
-            assert_eq!(game.market.fees, int(&step["fees"]), "{step}");
         }
     }
 }

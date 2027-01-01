@@ -1,8 +1,0 @@
-[package]
-name = "curve"
-version = "0.0.0"
-edition = "2021"
-publish = false
-
-[lib]
-path = "../../../../engine/programs/sol_proj/src/curve.rs"

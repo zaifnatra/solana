@@ -1,12 +1,12 @@
-//! Runs the built program in an in-process simulator. Build it first with
-//! `anchor build` in `scout/`; no validator or network is used.
+//! Runs the built v2 badge program in an in-process LiteSVM simulator.
+//! Build first with `anchor build` in `scout/`; no validator or network is used.
 
 use anchor_lang::{
     prelude::Pubkey, AccountDeserialize, AnchorDeserialize, Discriminator, InstructionData,
     ToAccountMetas,
 };
 use litesvm::{types::TransactionMetadata, LiteSVM};
-use scout_game::{accounts, error::GameError, instruction, state::*, TradeExecuted};
+use scout_game::{accounts, error::GameError, instruction, state::*, BadgeMinted};
 use solana_account::Account;
 use solana_address::Address;
 use solana_clock::Clock;
@@ -31,24 +31,32 @@ fn pda(seeds: &[&[u8]]) -> Pubkey {
     Pubkey::find_program_address(seeds, &scout_game::ID).0
 }
 fn config() -> Pubkey {
-    pda(&[b"config-v1"])
+    pda(&[b"config-v2"])
 }
 fn season(id: u64) -> Pubkey {
-    pda(&[b"season-v1", &id.to_le_bytes()])
+    pda(&[b"season-v2", &id.to_le_bytes()])
 }
-fn market(season_id: u64, startup: u8) -> Pubkey {
-    pda(&[b"market-v1", season(season_id).as_ref(), &[startup; 32]])
+fn startup(id: u8) -> Pubkey {
+    pda(&[b"startup-v2", &[id; 32]])
 }
 fn player(season_id: u64, wallet: &Keypair) -> Pubkey {
     pda(&[
-        b"player-v1",
+        b"player-v2",
         season(season_id).as_ref(),
         key(wallet).as_ref(),
     ])
 }
-fn position(market: Pubkey, player: Pubkey) -> Pubkey {
-    pda(&[b"position-v1", market.as_ref(), player.as_ref()])
+fn enrollment(season_id: u64, id: u8) -> Pubkey {
+    pda(&[b"enrollment-v2", season(season_id).as_ref(), &[id; 32]])
 }
+fn badge(startup_id: u8, wallet: &Keypair) -> Pubkey {
+    pda(&[
+        b"badge-v2",
+        startup(startup_id).as_ref(),
+        key(wallet).as_ref(),
+    ])
+}
+
 fn ix(accounts: impl ToAccountMetas, data: impl InstructionData) -> Instruction {
     Instruction {
         program_id: addr(scout_game::ID),
@@ -72,13 +80,15 @@ struct Game {
     admin: Keypair,
     approver: Keypair,
     enroller: Keypair,
+    extra_approver: Keypair,
 }
 
 impl Game {
-    /// The program is loaded, but nothing is configured.
+    /// Loads the compiled program without initializing Config.
     fn bare() -> Self {
         let mut svm = LiteSVM::new();
-        let [sponsor, upgrade, admin, approver, enroller] = [(); 5].map(|_| Keypair::new());
+        let [sponsor, upgrade, admin, approver, enroller, extra_approver] =
+            [(); 6].map(|_| Keypair::new());
         for who in [&sponsor, &upgrade] {
             svm.airdrop(&who.pubkey(), 100_000_000_000).unwrap();
         }
@@ -114,25 +124,25 @@ impl Game {
             admin,
             approver,
             enroller,
+            extra_approver,
         };
         game.set_time(START);
         game
     }
 
-    /// Seasons 1 and 2 run for a day. Season 1 has open markets 1 and 2, season 2
-    /// has open market 1.
+    /// Initializes Config, creates seasons 1 and 2 (each with limit 2), and
+    /// registers and opens startups 1, 2, 3, and 4.
     fn new() -> Self {
         let mut game = Self::bare();
         let upgrade = game.upgrade.insecure_clone();
         game.initialize(&upgrade, GENESIS).unwrap();
         for id in [1, 2] {
-            game.create_season(id).unwrap();
+            game.create_season(id, 2).unwrap();
         }
-        for (season_id, startup) in [(1, 1), (1, 2), (2, 1)] {
-            let approver = game.approver.insecure_clone();
-            game.register(&approver, season_id, startup).unwrap();
-            game.set_market(&approver, season_id, startup, true, 100_000)
-                .unwrap();
+        let approver = game.approver.insecure_clone();
+        for s in [1, 2, 3, 4] {
+            game.register_startup(&approver, s).unwrap();
+            game.set_startup(&approver, s, true).unwrap();
         }
         game
     }
@@ -144,13 +154,20 @@ impl Game {
         self.svm.set_sysvar(&clock);
     }
 
-    /// The sponsor pays every network fee. Returns the program's error code.
     fn send(&mut self, ix: Instruction, signers: &[&Keypair]) -> Result<TransactionMetadata, u32> {
+        self.send_many(&[ix], signers)
+    }
+
+    fn send_many(
+        &mut self,
+        ixs: &[Instruction],
+        signers: &[&Keypair],
+    ) -> Result<TransactionMetadata, u32> {
         self.svm.expire_blockhash();
         let sponsor = self.sponsor.insecure_clone();
         let mut all = vec![&sponsor];
         all.extend(signers.iter().filter(|s| s.pubkey() != sponsor.pubkey()));
-        let message = Message::new(&[ix], Some(&sponsor.pubkey()));
+        let message = Message::new(ixs, Some(&sponsor.pubkey()));
         let tx = Transaction::new(&all, message, self.svm.latest_blockhash());
         self.svm.send_transaction(tx).map_err(|failed| {
             let text = format!("{:?}", failed.err);
@@ -180,21 +197,28 @@ impl Game {
                 admin: key(&self.admin),
                 approver: key(&self.approver),
                 enroller: key(&self.enroller),
+                extra_approver: key(&self.extra_approver),
             },
         );
         self.send(ix, &[signer])
     }
 
-    fn create_season(&mut self, season_id: u64) -> Result<TransactionMetadata, u32> {
+    fn create_season(
+        &mut self,
+        season_id: u64,
+        free_badge_limit: u64,
+    ) -> Result<TransactionMetadata, u32> {
         let admin = self.admin.insecure_clone();
-        self.create_season_as(&admin, season_id, START + 86_400)
+        self.create_season_as(&admin, season_id, START, START + 86_400, free_badge_limit)
     }
 
     fn create_season_as(
         &mut self,
         admin: &Keypair,
         season_id: u64,
+        starts_at: i64,
         ends_at: i64,
+        free_badge_limit: u64,
     ) -> Result<TransactionMetadata, u32> {
         let ix = ix(
             accounts::CreateSeason {
@@ -206,75 +230,87 @@ impl Game {
             },
             instruction::CreateSeason {
                 season_id,
-                starts_at: START,
+                starts_at,
                 ends_at,
+                free_badge_limit,
             },
         );
         self.send(ix, &[admin])
     }
 
-    fn pause(
+    fn set_pauses(
         &mut self,
         admin: &Keypair,
+        season_id: u64,
         enrollment_paused: bool,
-        buys_paused: bool,
+        backing_paused: bool,
     ) -> Result<TransactionMetadata, u32> {
         let ix = ix(
             accounts::AdminSeason {
                 admin: key(admin),
                 config: config(),
-                season: season(1),
+                season: season(season_id),
             },
             instruction::SetSeasonPauses {
                 enrollment_paused,
-                buys_paused,
+                backing_paused,
             },
         );
         self.send(ix, &[admin])
     }
 
-    fn register(
+    fn set_extra_badges(
         &mut self,
-        approver: &Keypair,
+        admin: &Keypair,
         season_id: u64,
-        startup: u8,
+        extra_badges_enabled: bool,
     ) -> Result<TransactionMetadata, u32> {
         let ix = ix(
-            accounts::RegisterMarket {
+            accounts::AdminSeason {
+                admin: key(admin),
+                config: config(),
+                season: season(season_id),
+            },
+            instruction::SetSeasonExtraBadges {
+                extra_badges_enabled,
+            },
+        );
+        self.send(ix, &[admin])
+    }
+
+    fn register_startup(
+        &mut self,
+        approver: &Keypair,
+        startup_id: u8,
+    ) -> Result<TransactionMetadata, u32> {
+        let ix = ix(
+            accounts::RegisterStartup {
                 payer: key(&self.sponsor),
                 approver: key(approver),
                 config: config(),
-                season: season(season_id),
-                market: market(season_id, startup),
+                startup: startup(startup_id),
                 system_program: SYSTEM,
             },
-            instruction::RegisterMarket {
-                startup_id: [startup; 32],
-                max_supply: 100_000,
+            instruction::RegisterStartup {
+                startup_id: [startup_id; 32],
             },
         );
         self.send(ix, &[approver])
     }
 
-    fn set_market(
+    fn set_startup(
         &mut self,
         approver: &Keypair,
-        season_id: u64,
-        startup: u8,
-        buys_enabled: bool,
-        max_supply: u64,
+        startup_id: u8,
+        backing_enabled: bool,
     ) -> Result<TransactionMetadata, u32> {
         let ix = ix(
-            accounts::ApproverMarket {
+            accounts::ApproverStartup {
                 approver: key(approver),
                 config: config(),
-                season: season(season_id),
-                market: market(season_id, startup),
+                startup: startup(startup_id),
             },
-            instruction::SetMarket {
-                buys_enabled,
-                max_supply,
-            },
+            instruction::SetStartup { backing_enabled },
         );
         self.send(ix, &[approver])
     }
@@ -304,7 +340,7 @@ impl Game {
                 config: config(),
                 season: season(season_id),
                 player: player(season_id, wallet),
-                enrollment: pda(&[b"enrollment-v1", season(season_id).as_ref(), &[id; 32]]),
+                enrollment: enrollment(season_id, id),
                 system_program: SYSTEM,
             },
             instruction::Enroll {
@@ -314,595 +350,490 @@ impl Game {
         self.send(ix, &[wallet, enroller])
     }
 
-    fn player(&mut self, id: u8) -> Keypair {
-        let wallet = Keypair::new();
-        self.enroll(1, &wallet, id).unwrap();
-        wallet
-    }
-
-    fn buy_accounts(&self, season_id: u64, startup: u8, wallet: &Keypair) -> accounts::Buy {
-        let (market, player) = (market(season_id, startup), player(season_id, wallet));
-        accounts::Buy {
-            payer: key(&self.sponsor),
-            wallet: key(wallet),
-            season: season(season_id),
-            market,
-            player,
-            position: position(market, player),
-            system_program: SYSTEM,
-        }
-    }
-
-    fn sell_accounts(&self, season_id: u64, startup: u8, wallet: &Keypair) -> accounts::Sell {
-        let (market, player) = (market(season_id, startup), player(season_id, wallet));
-        accounts::Sell {
-            wallet: key(wallet),
-            season: season(season_id),
-            market,
-            player,
-            position: position(market, player),
-        }
-    }
-
-    fn now(&self) -> i64 {
-        self.svm.get_sysvar::<Clock>().unix_timestamp
-    }
-
-    fn buy(
-        &mut self,
-        startup: u8,
-        wallet: &Keypair,
-        amount: u64,
-        max_debit: u64,
-        sequence: u64,
-    ) -> Result<TransactionMetadata, u32> {
-        let ix = ix(
-            self.buy_accounts(1, startup, wallet),
-            instruction::Buy {
-                amount,
-                max_debit,
-                expires_at: self.now() + 30,
-                sequence,
+    fn back_ix(&self, season_id: u64, wallet: &Keypair, startup_id: u8) -> Instruction {
+        ix(
+            accounts::Back {
+                payer: key(&self.sponsor),
+                wallet: key(wallet),
+                season: season(season_id),
+                startup: startup(startup_id),
+                player: player(season_id, wallet),
+                badge: badge(startup_id, wallet),
+                system_program: SYSTEM,
             },
-        );
+            instruction::Back {},
+        )
+    }
+
+    fn back(
+        &mut self,
+        season_id: u64,
+        wallet: &Keypair,
+        startup_id: u8,
+    ) -> Result<TransactionMetadata, u32> {
+        let ix = self.back_ix(season_id, wallet, startup_id);
         self.send(ix, &[wallet])
     }
 
-    fn sell(
+    fn back_extra_as(
         &mut self,
-        startup: u8,
+        extra_approver: &Keypair,
+        season_id: u64,
         wallet: &Keypair,
-        amount: u64,
-        min_receipt: u64,
-        sequence: u64,
+        startup_id: u8,
     ) -> Result<TransactionMetadata, u32> {
         let ix = ix(
-            self.sell_accounts(1, startup, wallet),
-            instruction::Sell {
-                amount,
-                min_receipt,
-                expires_at: self.now() + 30,
-                sequence,
+            accounts::BackExtra {
+                payer: key(&self.sponsor),
+                wallet: key(wallet),
+                extra_approver: key(extra_approver),
+                config: config(),
+                season: season(season_id),
+                startup: startup(startup_id),
+                player: player(season_id, wallet),
+                badge: badge(startup_id, wallet),
+                system_program: SYSTEM,
             },
+            instruction::BackExtra {},
         );
-        self.send(ix, &[wallet])
+        self.send(ix, &[wallet, extra_approver])
     }
 
-    fn read<T: AccountDeserialize>(&self, address: Pubkey) -> T {
-        let account = self.svm.get_account(&addr(address)).expect("account");
-        assert_eq!(account.owner, addr(scout_game::ID));
+    fn back_extra(
+        &mut self,
+        season_id: u64,
+        wallet: &Keypair,
+        startup_id: u8,
+    ) -> Result<TransactionMetadata, u32> {
+        let extra_approver = self.extra_approver.insecure_clone();
+        self.back_extra_as(&extra_approver, season_id, wallet, startup_id)
+    }
+
+    fn fetch<T: AccountDeserialize>(&self, address: Pubkey) -> T {
+        let account = self
+            .svm
+            .get_account(&addr(address))
+            .expect("account should exist");
         T::try_deserialize(&mut account.data.as_slice()).unwrap()
     }
 
-    /// Recomputes season 1's totals from the player, market and position accounts.
-    fn check_books(&self, wallets: &[&Keypair]) {
-        let totals: Season = self.read(season(1));
-        let (mut available, mut reserve, mut fees) = (0, 0, 0);
-        for wallet in wallets {
-            available += self.read::<Player>(player(1, wallet)).available;
-        }
-        for startup in [1, 2] {
-            let address = market(1, startup);
-            let market: Market = self.read(address);
-            let units: u64 = wallets
-                .iter()
-                .map(|w| addr(position(address, player(1, w))))
-                .filter_map(|a| self.svm.get_account(&a))
-                .map(|a| {
-                    Position::try_deserialize(&mut a.data.as_slice())
-                        .unwrap()
-                        .units
-                })
-                .sum();
-            assert_eq!(market.supply, units);
-            assert_eq!(market.reserve, 500_000 * units * units);
-            reserve += market.reserve;
-            fees += market.fees;
-        }
-        assert_eq!(totals.players, wallets.len() as u64);
-        assert_eq!(totals.granted, totals.players * 10_000_000_000);
-        assert_eq!(
-            (totals.available, totals.reserve, totals.fees),
-            (available, reserve, fees)
-        );
-        assert_eq!(available + reserve + fees, totals.granted);
+    fn raw_account(&self, address: Pubkey) -> Option<Vec<u8>> {
+        self.svm.get_account(&addr(address)).map(|a| a.data)
     }
 }
 
-fn code(error: GameError) -> u32 {
-    error.into()
+fn code(err: GameError) -> u32 {
+    anchor_lang::error::ERROR_CODE_OFFSET + err as u32
 }
 
-/// Anchor's `init` on an existing account fails in the System Program.
-const ALREADY_IN_USE: u32 = 0;
-const CONSTRAINT_SEEDS: u32 = 2006;
-const WRONG_DISCRIMINATOR: u32 = 3002;
-const NOT_INITIALIZED: u32 = 3012;
-
-fn trade(meta: &TransactionMetadata) -> TradeExecuted {
-    use anchor_lang::__private::base64::{engine::general_purpose::STANDARD, Engine};
-    let events: Vec<_> = meta
-        .logs
+fn decode_badge_events(meta: &TransactionMetadata) -> Vec<BadgeMinted> {
+    meta.logs
         .iter()
         .filter_map(|line| line.strip_prefix("Program data: "))
-        .map(|text| STANDARD.decode(text).unwrap())
-        .collect();
-    assert_eq!(events.len(), 1);
-    let body = events[0]
-        .strip_prefix(TradeExecuted::DISCRIMINATOR)
-        .unwrap();
-    TradeExecuted::try_from_slice(body).unwrap()
+        .filter_map(decode_base64)
+        .filter(|bytes| bytes.starts_with(BadgeMinted::DISCRIMINATOR))
+        .map(|bytes| BadgeMinted::try_from_slice(&bytes[8..]).unwrap())
+        .collect()
 }
 
-#[test]
-fn two_players_trade_and_exit_with_exact_books() {
-    let mut game = Game::new();
-    let (a, b) = (game.player(1), game.player(2));
-    game.check_books(&[&a, &b]);
-
-    let meta = game.buy(1, &a, 1, 525_000, 1).unwrap();
-    println!("buy with new position: {} CU", meta.compute_units_consumed);
-    let event = trade(&meta);
-    assert_eq!(
-        (event.gross, event.fee, event.total),
-        (500_000, 25_000, 525_000)
-    );
-    assert_eq!((event.supply_before, event.supply_after), (0, 1));
-    assert_eq!(
-        (event.sequence, event.is_buy, event.units_after),
-        (1, true, 1)
-    );
-    assert_eq!(event.available_after, 9_999_475_000);
-    assert_eq!(event.wallet, key(&a));
-    game.check_books(&[&a, &b]);
-
-    let meta = game.sell(1, &a, 1, 475_000, 2).unwrap();
-    println!("sell: {} CU", meta.compute_units_consumed);
-    assert_eq!(trade(&meta).total, 475_000);
-    let state: Player = game.read(player(1, &a));
-    assert_eq!((state.available, state.next_sequence), (9_999_950_000, 3));
-    assert_eq!(game.read::<Season>(season(1)).fees, 50_000);
-    game.check_books(&[&a, &b]);
-
-    game.buy(1, &a, 40, u64::MAX, 3).unwrap();
-    game.buy(1, &b, 30, u64::MAX, 1).unwrap();
-    game.buy(2, &b, 20, u64::MAX, 2).unwrap();
-    game.check_books(&[&a, &b]);
-    game.sell(1, &a, 15, 0, 4).unwrap();
-    game.sell(2, &b, 20, 0, 3).unwrap();
-    game.sell(1, &b, 30, 0, 4).unwrap();
-    game.sell(1, &a, 25, 0, 5).unwrap();
-    game.check_books(&[&a, &b]);
-    assert_eq!(game.read::<Season>(season(1)).reserve, 0);
-
-    let first: Position = game.read(position(market(1, 1), player(1, &a)));
-    assert_eq!((first.units, first.first_bought_at), (0, START));
-
-    assert_eq!(game.svm.get_balance(&a.pubkey()).unwrap_or(0), 0);
-}
-
-#[test]
-fn one_grant_per_wallet_and_per_enrollment_in_each_season() {
-    let mut game = Game::new();
-    let (a, b) = (game.player(1), Keypair::new());
-    assert_eq!(game.enroll(1, &a, 1).unwrap_err(), ALREADY_IN_USE);
-    assert_eq!(game.enroll(1, &a, 2).unwrap_err(), ALREADY_IN_USE);
-    assert_eq!(game.enroll(1, &b, 1).unwrap_err(), ALREADY_IN_USE);
-    assert_eq!(
-        game.enroll(1, &b, 0).unwrap_err(),
-        code(GameError::InvalidIdentifier)
-    );
-    assert_eq!(
-        game.enroll_as(&b, 1, &b, 3).unwrap_err(),
-        code(GameError::Unauthorized)
-    );
-    game.check_books(&[&a]);
-    game.enroll(2, &a, 1).unwrap();
-    game.check_books(&[&a]);
-}
-
-#[test]
-fn replayed_expired_and_out_of_bounds_orders_change_nothing() {
-    let mut game = Game::new();
-    let (a, b) = (game.player(1), game.player(2));
-    game.buy(1, &a, 1, 525_000, 1).unwrap();
-    let before = game.svm.get_account(&addr(season(1))).unwrap().data;
-
-    for (result, error) in [
-        (game.buy(1, &a, 1, u64::MAX, 1), GameError::StaleSequence),
-        (game.buy(1, &a, 1, u64::MAX, 3), GameError::StaleSequence),
-        (game.buy(1, &a, 0, u64::MAX, 2), GameError::InvalidQuantity),
-        (
-            game.buy(1, &a, 10_001, u64::MAX, 2),
-            GameError::InvalidQuantity,
-        ),
-        (
-            game.buy(1, &a, 1_000, u64::MAX, 2),
-            GameError::InsufficientCredits,
-        ),
-        (
-            game.buy(1, &b, 1, 525_000, 1),
-            GameError::PriceLimitExceeded,
-        ),
-        (
-            game.buy(1, &b, 1, 1_574_999, 1),
-            GameError::PriceLimitExceeded,
-        ),
-        (game.sell(1, &a, 0, 0, 2), GameError::InvalidQuantity),
-        (game.sell(1, &a, 2, 0, 2), GameError::InsufficientUnits),
-        (
-            game.sell(1, &a, u64::MAX, 0, 2),
-            GameError::InsufficientUnits,
-        ),
-        (
-            game.sell(1, &a, 1, 475_001, 2),
-            GameError::PriceLimitExceeded,
-        ),
-    ] {
-        assert_eq!(result.unwrap_err(), code(error));
-    }
-    for (offset, error) in [
-        (-1, GameError::OrderExpired),
-        (0, GameError::OrderExpired),
-        (61, GameError::InvalidExpiry),
-    ] {
-        let expires_at = game.now() + offset;
-        let order = ix(
-            game.sell_accounts(1, 1, &a),
-            instruction::Sell {
-                amount: 1,
-                min_receipt: 0,
-                expires_at,
-                sequence: 2,
-            },
-        );
-        assert_eq!(game.send(order, &[&a]).unwrap_err(), code(error));
-    }
-    assert_eq!(game.svm.get_account(&addr(season(1))).unwrap().data, before);
-    assert_eq!(game.read::<Player>(player(1, &a)).next_sequence, 2);
-    let absent = addr(position(market(1, 1), player(1, &b)));
-    assert!(game.svm.get_account(&absent).is_none());
-    game.buy(1, &b, 1, 1_575_000, 1).unwrap();
-    game.check_books(&[&a, &b]);
-}
-
-#[test]
-fn only_the_named_role_can_act() {
-    let mut game = Game::bare();
-    let sponsor = game.sponsor.insecure_clone();
-    let upgrade = game.upgrade.insecure_clone();
-    let unauthorized = code(GameError::Unauthorized);
-    assert_eq!(
-        game.initialize(&sponsor, GENESIS).unwrap_err(),
-        unauthorized
-    );
-    for bad in [[0; 32], scout_game::MAINNET_GENESIS.to_bytes()] {
-        assert_eq!(
-            game.initialize(&upgrade, bad).unwrap_err(),
-            code(GameError::InvalidCluster)
-        );
-    }
-    game.initialize(&upgrade, GENESIS).unwrap();
-    assert_eq!(
-        game.initialize(&upgrade, GENESIS).unwrap_err(),
-        ALREADY_IN_USE
-    );
-
-    let (admin, approver, enroller) = (
-        game.admin.insecure_clone(),
-        game.approver.insecure_clone(),
-        game.enroller.insecure_clone(),
-    );
-    let end = START + 86_400;
-    for wrong in [&sponsor, &approver, &enroller] {
-        assert_eq!(
-            game.create_season_as(wrong, 1, end).unwrap_err(),
-            unauthorized
-        );
-    }
-    for (id, ends_at) in [(0, end), (1, START)] {
-        assert_eq!(
-            game.create_season_as(&admin, id, ends_at).unwrap_err(),
-            code(GameError::InvalidSeason)
-        );
-    }
-    game.create_season(1).unwrap();
-    assert_eq!(game.create_season(1).unwrap_err(), ALREADY_IN_USE);
-    for wrong in [&sponsor, &admin, &enroller] {
-        assert_eq!(game.register(wrong, 1, 1).unwrap_err(), unauthorized);
-    }
-    game.register(&approver, 1, 1).unwrap();
-    assert_eq!(game.register(&approver, 1, 1).unwrap_err(), ALREADY_IN_USE);
-    assert_eq!(
-        game.register(&approver, 1, 0).unwrap_err(),
-        code(GameError::InvalidIdentifier)
-    );
-
-    let a = game.player(1);
-    assert_eq!(
-        game.buy(1, &a, 1, u64::MAX, 1).unwrap_err(),
-        code(GameError::MarketNotOpen)
-    );
-    for wrong in [&sponsor, &admin, &a] {
-        assert_eq!(
-            game.set_market(wrong, 1, 1, true, 10).unwrap_err(),
-            unauthorized
-        );
-        if wrong.pubkey() != admin.pubkey() {
-            assert_eq!(game.pause(wrong, true, true).unwrap_err(), unauthorized);
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::new();
+    let mut buf = 0u32;
+    let mut bits = 0u8;
+    for byte in input.bytes() {
+        if byte == b'=' {
+            break;
+        }
+        let val = TABLE.iter().position(|&c| c == byte)? as u32;
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
         }
     }
-    assert_eq!(
-        game.set_market(&approver, 1, 1, true, 100_001).unwrap_err(),
-        code(GameError::SupplyLimitExceeded)
-    );
+    Some(out)
 }
 
 #[test]
-fn admin_handover_needs_both_sides() {
-    let mut game = Game::new();
-    let (admin, next) = (game.admin.insecure_clone(), Keypair::new());
-    let accept = |who: &Keypair| {
-        ix(
-            accounts::AcceptAdmin {
-                pending_admin: key(who),
-                config: config(),
-            },
-            instruction::AcceptAdmin {},
-        )
-    };
-    let unauthorized = code(GameError::Unauthorized);
-    assert_eq!(
-        game.send(accept(&next), &[&next]).unwrap_err(),
-        unauthorized
-    );
-    let manage = accounts::AdminConfig {
-        admin: key(&admin),
-        config: config(),
-    };
-    let propose = ix(manage, instruction::ProposeAdmin { next: key(&next) });
-    game.send(propose, &[&admin]).unwrap();
-    game.send(accept(&next), &[&next]).unwrap();
-    assert_eq!(game.pause(&admin, true, true).unwrap_err(), unauthorized);
-    game.pause(&next, true, true).unwrap();
+fn initialize_authority_cluster_and_roles() {
+    let mut game = Game::bare();
+    let stranger = Keypair::new();
+    game.svm
+        .airdrop(&stranger.pubkey(), 10_000_000_000)
+        .unwrap();
+    let upgrade = game.upgrade.insecure_clone();
 
-    let roles = ix(
+    // Non-upgrade-authority rejected.
+    assert_eq!(
+        game.initialize(&stranger, GENESIS).unwrap_err(),
+        code(GameError::Unauthorized)
+    );
+    // Mainnet and zero genesis hash rejected.
+    assert_eq!(
+        game.initialize(&upgrade, scout_game::MAINNET_GENESIS.to_bytes())
+            .unwrap_err(),
+        code(GameError::InvalidCluster)
+    );
+    assert_eq!(
+        game.initialize(&upgrade, [0; 32]).unwrap_err(),
+        code(GameError::InvalidCluster)
+    );
+
+    // Duplicate roles rejected.
+    let bad_init = ix(
+        accounts::InitializeConfig {
+            upgrade_authority: key(&upgrade),
+            config: config(),
+            program: scout_game::ID,
+            program_data: Pubkey::find_program_address(&[scout_game::ID.as_ref()], &LOADER).0,
+            system_program: SYSTEM,
+        },
+        instruction::InitializeConfig {
+            genesis_hash: GENESIS,
+            admin: key(&game.admin),
+            approver: key(&game.approver),
+            enroller: key(&game.enroller),
+            extra_approver: key(&game.approver),
+        },
+    );
+    assert_eq!(
+        game.send(bad_init, &[&upgrade]).unwrap_err(),
+        code(GameError::InvalidRoles)
+    );
+
+    // Valid initialization succeeds.
+    game.initialize(&upgrade, GENESIS).unwrap();
+    let cfg: Config = game.fetch(config());
+    assert_eq!(cfg.genesis_hash, GENESIS);
+    assert_eq!(cfg.admin, key(&game.admin));
+    assert_eq!(cfg.extra_approver, key(&game.extra_approver));
+
+    // Role rotation and two-step admin handover.
+    let admin = game.admin.insecure_clone();
+    let next_admin = Keypair::new();
+    let next_extra = Keypair::new();
+    let set_roles_ix = ix(
         accounts::AdminConfig {
-            admin: key(&next),
+            admin: key(&admin),
             config: config(),
         },
         instruction::SetRoles {
-            approver: key(&admin),
-            enroller: key(&admin),
+            approver: key(&game.approver),
+            enroller: key(&game.enroller),
+            extra_approver: key(&next_extra),
         },
     );
+    game.send(set_roles_ix, &[&admin]).unwrap();
     assert_eq!(
-        game.send(roles, &[&next]).unwrap_err(),
-        code(GameError::InvalidRoles)
+        game.fetch::<Config>(config()).extra_approver,
+        key(&next_extra)
     );
+
+    let propose_ix = ix(
+        accounts::AdminConfig {
+            admin: key(&admin),
+            config: config(),
+        },
+        instruction::ProposeAdmin {
+            next: key(&next_admin),
+        },
+    );
+    game.send(propose_ix, &[&admin]).unwrap();
+
+    // Wrong pending admin cannot accept.
+    let bad_accept = ix(
+        accounts::AcceptAdmin {
+            pending_admin: key(&stranger),
+            config: config(),
+        },
+        instruction::AcceptAdmin {},
+    );
+    assert_eq!(
+        game.send(bad_accept, &[&stranger]).unwrap_err(),
+        code(GameError::Unauthorized)
+    );
+
+    let accept_ix = ix(
+        accounts::AcceptAdmin {
+            pending_admin: key(&next_admin),
+            config: config(),
+        },
+        instruction::AcceptAdmin {},
+    );
+    game.send(accept_ix, &[&next_admin]).unwrap();
+    let cfg: Config = game.fetch(config());
+    assert_eq!(cfg.admin, key(&next_admin));
+    assert_eq!(cfg.pending_admin, Pubkey::default());
 }
 
 #[test]
-fn nothing_but_the_player_can_stop_an_exit() {
+fn free_limit_duplicates_and_cross_season_rules() {
     let mut game = Game::new();
-    let a = game.player(1);
-    let (admin, approver) = (game.admin.insecure_clone(), game.approver.insecure_clone());
-    game.buy(1, &a, 4, u64::MAX, 1).unwrap();
+    let alice = Keypair::new();
+    let bob = Keypair::new();
+    let stranger = Keypair::new();
 
-    game.set_market(&approver, 1, 1, true, 3).unwrap();
+    // Wrong enroller rejected.
     assert_eq!(
-        game.buy(1, &a, 1, u64::MAX, 2).unwrap_err(),
-        code(GameError::SupplyLimitExceeded)
+        game.enroll_as(&stranger, 1, &alice, 1).unwrap_err(),
+        code(GameError::Unauthorized)
     );
-    game.set_market(&approver, 1, 1, false, 0).unwrap();
+
+    // Zero enrollment_id rejected.
     assert_eq!(
-        game.buy(1, &a, 1, u64::MAX, 2).unwrap_err(),
-        code(GameError::MarketNotOpen)
+        game.enroll(1, &alice, 0).unwrap_err(),
+        code(GameError::InvalidIdentifier)
     );
-    game.sell(1, &a, 1, 0, 2).unwrap();
-    game.pause(&admin, true, true).unwrap();
+
+    game.enroll(1, &alice, 1).unwrap();
+    // Duplicate wallet enrollment fails (SystemProgram AccountAlreadyInUse = 0).
+    assert_eq!(game.enroll(1, &alice, 2).unwrap_err(), 0);
+    // Duplicate enrollment_id for another wallet fails.
+    assert_eq!(game.enroll(1, &bob, 1).unwrap_err(), 0);
+    game.enroll(1, &bob, 2).unwrap();
+
+    // Alice uses both free badges in season 1.
+    let meta1 = game.back(1, &alice, 1).unwrap();
+    let events1 = decode_badge_events(&meta1);
+    assert_eq!(events1.len(), 1);
+    assert_eq!(events1[0].number, 1);
+    assert_eq!(events1[0].kind, BadgeKind::Free);
+    assert_eq!(events1[0].free_badges_used, 1);
+    assert_eq!(events1[0].timestamp, START);
+
+    // Duplicate badge for same startup in same season fails and leaves state intact.
+    let badge_before = game.raw_account(badge(1, &alice)).unwrap();
+    assert_eq!(game.back(1, &alice, 1).unwrap_err(), 0);
+    assert_eq!(game.raw_account(badge(1, &alice)).unwrap(), badge_before);
+    assert_eq!(game.fetch::<Startup>(startup(1)).badge_count, 1);
+
+    // Second free badge succeeds.
+    game.back(1, &alice, 2).unwrap();
+    assert_eq!(game.fetch::<Player>(player(1, &alice)).free_badges_used, 2);
+
+    // Third free badge in season 1 fails with FreeBadgeLimitReached.
     assert_eq!(
-        game.buy(2, &a, 1, u64::MAX, 3).unwrap_err(),
-        code(GameError::BuysPaused)
+        game.back(1, &alice, 3).unwrap_err(),
+        code(GameError::FreeBadgeLimitReached)
+    );
+    assert!(game.raw_account(badge(3, &alice)).is_none());
+
+    // Season 2 gives Alice two fresh free badges, but she still cannot re-back startup 1.
+    game.enroll(2, &alice, 1).unwrap();
+    assert_eq!(game.back(2, &alice, 1).unwrap_err(), 0);
+    game.back(2, &alice, 3).unwrap();
+    assert_eq!(game.fetch::<Player>(player(2, &alice)).free_badges_used, 1);
+    assert_eq!(game.fetch::<Badge>(badge(3, &alice)).season_id, 2);
+}
+
+#[test]
+fn simultaneous_backing_produces_contiguous_numbers() {
+    let mut game = Game::new();
+    let alice = Keypair::new();
+    let bob = Keypair::new();
+    game.enroll(1, &alice, 1).unwrap();
+    game.enroll(1, &bob, 2).unwrap();
+
+    // Both instructions in the same transaction / slot.
+    let ix_a = game.back_ix(1, &alice, 1);
+    let ix_b = game.back_ix(1, &bob, 1);
+    game.send_many(&[ix_a, ix_b], &[&alice, &bob]).unwrap();
+
+    let b_a: Badge = game.fetch(badge(1, &alice));
+    let b_b: Badge = game.fetch(badge(1, &bob));
+    assert_eq!(b_a.number, 1);
+    assert_eq!(b_b.number, 2);
+    assert_eq!(b_a.backed_slot, b_b.backed_slot);
+    assert_eq!(b_a.backed_at, b_b.backed_at);
+    let st: Startup = game.fetch(startup(1));
+    assert_eq!(st.badge_count, 2);
+    assert_eq!(st.free_badges, 2);
+    assert_eq!(st.extra_badges, 0);
+}
+
+#[test]
+fn extra_badges_require_switch_exhausted_free_and_approver_signature() {
+    let mut game = Game::new();
+    let alice = Keypair::new();
+    let stranger = Keypair::new();
+    let admin = game.admin.insecure_clone();
+    game.enroll(1, &alice, 1).unwrap();
+
+    // Extra badges start switched off.
+    assert!(!game.fetch::<Season>(season(1)).extra_badges_enabled);
+    assert_eq!(
+        game.back_extra(1, &alice, 3).unwrap_err(),
+        code(GameError::ExtraBadgesDisabled)
+    );
+
+    // Non-admin cannot toggle extra badges.
+    assert_eq!(
+        game.set_extra_badges(&stranger, 1, true).unwrap_err(),
+        code(GameError::Unauthorized)
+    );
+
+    // Even when enabled, extra badges cannot be used while free badges remain.
+    game.set_extra_badges(&admin, 1, true).unwrap();
+    assert_eq!(
+        game.back_extra(1, &alice, 3).unwrap_err(),
+        code(GameError::FreeBadgesRemaining)
+    );
+
+    // Use both free badges.
+    game.back(1, &alice, 1).unwrap();
+    game.back(1, &alice, 2).unwrap();
+
+    // Wrong extra_approver rejected.
+    assert_eq!(
+        game.back_extra_as(&stranger, 1, &alice, 3).unwrap_err(),
+        code(GameError::Unauthorized)
+    );
+
+    // Duplicate startup via back_extra rejected.
+    assert_eq!(game.back_extra(1, &alice, 1).unwrap_err(), 0);
+
+    // Valid extra badge succeeds.
+    let meta = game.back_extra(1, &alice, 3).unwrap();
+    let events = decode_badge_events(&meta);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, BadgeKind::Bought);
+    assert_eq!(events[0].number, 1);
+    assert_eq!(events[0].extra_badges_used, 1);
+
+    let b: Badge = game.fetch(badge(3, &alice));
+    assert_eq!(b.kind, BadgeKind::Bought);
+    assert_eq!(b.number, 1);
+    let st: Startup = game.fetch(startup(3));
+    assert_eq!(st.badge_count, 1);
+    assert_eq!(st.free_badges, 0);
+    assert_eq!(st.extra_badges, 1);
+
+    // Turning switch back off blocks further extra badges without changing existing ones.
+    game.set_extra_badges(&admin, 1, false).unwrap();
+    assert_eq!(
+        game.back_extra(1, &alice, 4).unwrap_err(),
+        code(GameError::ExtraBadgesDisabled)
+    );
+    assert_eq!(game.fetch::<Badge>(badge(3, &alice)), b);
+}
+
+#[test]
+fn pauses_closed_startup_and_season_boundaries() {
+    let mut game = Game::new();
+    let admin = game.admin.insecure_clone();
+    let approver = game.approver.insecure_clone();
+    let alice = Keypair::new();
+    let bob = Keypair::new();
+
+    // Invalid season creation cases.
+    assert_eq!(
+        game.create_season_as(&admin, 0, START, START + 100, 2)
+            .unwrap_err(),
+        code(GameError::InvalidSeason)
     );
     assert_eq!(
-        game.enroll(1, &Keypair::new(), 2).unwrap_err(),
+        game.create_season_as(&admin, 3, START, START + 100, 0)
+            .unwrap_err(),
+        code(GameError::InvalidSeason)
+    );
+    assert_eq!(
+        game.create_season_as(&admin, 3, START + 100, START + 100, 2)
+            .unwrap_err(),
+        code(GameError::InvalidSeason)
+    );
+
+    // Future season: [START + 100, START + 200)
+    game.create_season_as(&admin, 3, START + 100, START + 200, 2)
+        .unwrap();
+    assert_eq!(
+        game.enroll(3, &alice, 1).unwrap_err(),
+        code(GameError::SeasonNotActive)
+    );
+    game.set_time(START + 100);
+    game.enroll(3, &alice, 1).unwrap();
+    game.back(3, &alice, 1).unwrap();
+
+    // Pauses block new enrollment and backing, leaving existing badge untouched.
+    let badge_before = game.raw_account(badge(1, &alice)).unwrap();
+    game.set_pauses(&admin, 3, true, true).unwrap();
+    assert_eq!(
+        game.enroll(3, &bob, 2).unwrap_err(),
         code(GameError::EnrollmentPaused)
     );
-    game.sell(1, &a, 1, 0, 3).unwrap();
+    assert_eq!(
+        game.back(3, &alice, 2).unwrap_err(),
+        code(GameError::BackingPaused)
+    );
+    assert_eq!(game.raw_account(badge(1, &alice)).unwrap(), badge_before);
 
-    game.pause(&admin, false, false).unwrap();
-    game.set_time(START + 86_400);
+    // Unpause, close startup 2, verify StartupNotOpen.
+    game.set_pauses(&admin, 3, false, false).unwrap();
+    game.set_startup(&approver, 2, false).unwrap();
     assert_eq!(
-        game.buy(2, &a, 1, u64::MAX, 4).unwrap_err(),
+        game.back(3, &alice, 2).unwrap_err(),
+        code(GameError::StartupNotOpen)
+    );
+
+    // Exact end of season is inactive; 1 second before end is active.
+    game.set_startup(&approver, 2, true).unwrap();
+    game.set_time(START + 199);
+    game.enroll(3, &bob, 2).unwrap();
+    game.set_time(START + 200);
+    assert_eq!(
+        game.back(3, &bob, 2).unwrap_err(),
         code(GameError::SeasonNotActive)
     );
-    assert_eq!(
-        game.enroll(1, &Keypair::new(), 2).unwrap_err(),
-        code(GameError::SeasonNotActive)
-    );
-    game.sell(1, &a, 2, 0, 4).unwrap();
-    game.check_books(&[&a]);
+    assert_eq!(game.raw_account(badge(1, &alice)).unwrap(), badge_before);
 }
 
 #[test]
-fn substituted_accounts_are_rejected() {
+fn wrong_accounts_and_missing_enrollment_fail() {
     let mut game = Game::new();
-    let (a, b) = (game.player(1), game.player(2));
-    game.enroll(2, &a, 1).unwrap();
-    game.buy(1, &a, 2, u64::MAX, 1).unwrap();
-    game.buy(1, &b, 2, u64::MAX, 1).unwrap();
-    game.buy(2, &b, 2, u64::MAX, 2).unwrap();
-    let expires_at = game.now() + 30;
-    let order = |sequence| instruction::Sell {
-        amount: 1,
-        min_receipt: 0,
-        expires_at,
-        sequence,
-    };
-    let good = || {
-        let (market, player) = (market(1, 1), player(1, &a));
-        accounts::Sell {
-            wallet: key(&a),
+    let alice = Keypair::new();
+    let bob = Keypair::new();
+    game.enroll(1, &alice, 1).unwrap();
+
+    // Unenrolled wallet cannot back.
+    assert!(game.back(1, &bob, 1).is_err());
+
+    // Passing season 2 with Alice's season-1 player PDA fails.
+    let mismatched_season_ix = ix(
+        accounts::Back {
+            payer: key(&game.sponsor),
+            wallet: key(&alice),
+            season: season(2),
+            startup: startup(1),
+            player: player(1, &alice),
+            badge: badge(1, &alice),
+            system_program: SYSTEM,
+        },
+        instruction::Back {},
+    );
+    assert!(game.send(mismatched_season_ix, &[&alice]).is_err());
+
+    // Passing badge PDA derived for startup 2 while backing startup 1 fails.
+    let mismatched_badge_ix = ix(
+        accounts::Back {
+            payer: key(&game.sponsor),
+            wallet: key(&alice),
             season: season(1),
-            market,
-            player,
-            position: position(market, player),
-        }
-    };
-    let (b_player, other_market) = (player(1, &b), market(1, 2));
-    let cases = [
-        (
-            accounts::Sell {
-                player: b_player,
-                ..good()
-            },
-            CONSTRAINT_SEEDS,
-        ),
-        (
-            accounts::Sell {
-                position: position(market(1, 1), b_player),
-                ..good()
-            },
-            CONSTRAINT_SEEDS,
-        ),
-        (
-            accounts::Sell {
-                market: other_market,
-                ..good()
-            },
-            CONSTRAINT_SEEDS,
-        ),
-        (
-            accounts::Sell {
-                position: position(other_market, b_player),
-                ..good()
-            },
-            CONSTRAINT_SEEDS,
-        ),
-        (
-            accounts::Sell {
-                season: season(2),
-                ..good()
-            },
-            CONSTRAINT_SEEDS,
-        ),
-        (
-            accounts::Sell {
-                market: market(2, 1),
-                ..good()
-            },
-            CONSTRAINT_SEEDS,
-        ),
-        (
-            accounts::Sell {
-                player: player(2, &a),
-                ..good()
-            },
-            CONSTRAINT_SEEDS,
-        ),
-        (
-            accounts::Sell {
-                market: season(1),
-                ..good()
-            },
-            WRONG_DISCRIMINATOR,
-        ),
-        (
-            accounts::Sell {
-                position: key(&a),
-                ..good()
-            },
-            NOT_INITIALIZED,
-        ),
-    ];
-    for (i, (wrong, expected)) in cases.into_iter().enumerate() {
-        let result = game.send(ix(wrong, order(2)), &[&a]);
-        assert_eq!(result.unwrap_err(), expected, "case {i}");
-    }
-
-    let forged = Keypair::new();
-    let mut copy = game.svm.get_account(&addr(market(1, 1))).unwrap();
-    copy.owner = addr(SYSTEM);
-    game.svm.set_account(forged.pubkey(), copy).unwrap();
-    let wrong = accounts::Sell {
-        market: key(&forged),
-        ..good()
-    };
-    assert_eq!(game.send(ix(wrong, order(2)), &[&a]).unwrap_err(), 3007);
-
-    let sponsor = game.sponsor.insecure_clone();
-    let wrong = accounts::Sell {
-        wallet: key(&sponsor),
-        ..good()
-    };
-    assert_eq!(
-        game.send(ix(wrong, order(2)), &[&sponsor]).unwrap_err(),
-        CONSTRAINT_SEEDS
+            startup: startup(1),
+            player: player(1, &alice),
+            badge: badge(2, &alice),
+            system_program: SYSTEM,
+        },
+        instruction::Back {},
     );
-    let mut unsigned = ix(good(), order(2));
-    unsigned.accounts[0].is_signer = false;
-    assert_eq!(game.send(unsigned, &[]).unwrap_err(), 3010);
+    assert!(game.send(mismatched_badge_ix, &[&alice]).is_err());
 
-    let wrong = accounts::Buy {
-        position: position(other_market, b_player),
-        ..game.buy_accounts(1, 2, &a)
-    };
-    let buy = instruction::Buy {
-        amount: 1,
-        max_debit: u64::MAX,
-        expires_at,
-        sequence: 2,
-    };
-    assert_eq!(
-        game.send(ix(wrong, buy), &[&a]).unwrap_err(),
-        CONSTRAINT_SEEDS
-    );
-    game.check_books(&[&a, &b]);
-    game.send(ix(good(), order(2)), &[&a]).unwrap();
-    game.check_books(&[&a, &b]);
-}
-
-#[test]
-fn account_sizes_are_part_of_the_abi() {
-    let mut game = Game::new();
-    let a = game.player(1);
-    game.buy(1, &a, 1, u64::MAX, 1).unwrap();
-    let the_player = player(1, &a);
-    for (name, address, size) in [
-        ("config", config(), 169),
-        ("season", season(1), 83),
-        ("market", market(1, 1), 106),
-        ("player", the_player, 129),
-        (
-            "enrollment",
-            pda(&[b"enrollment-v1", season(1).as_ref(), &[1; 32]]),
-            105,
-        ),
-        ("position", position(market(1, 1), the_player), 97),
-    ] {
-        let account = game.svm.get_account(&addr(address)).unwrap();
-        assert_eq!(account.data.len(), size, "{name}");
-        println!("{name}: {size} bytes, {} lamports rent", account.lamports);
-    }
+    // Account sizes match README specification.
+    game.back(1, &alice, 1).unwrap();
+    assert_eq!(game.raw_account(config()).unwrap().len(), 201);
+    assert_eq!(game.raw_account(season(1)).unwrap().len(), 68);
+    assert_eq!(game.raw_account(startup(1)).unwrap().len(), 74);
+    assert_eq!(game.raw_account(player(1, &alice)).unwrap().len(), 129);
+    assert_eq!(game.raw_account(enrollment(1, 1)).unwrap().len(), 105);
+    assert_eq!(game.raw_account(badge(1, &alice)).unwrap().len(), 106);
 }
