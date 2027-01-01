@@ -149,8 +149,10 @@ export async function runSecurityScenario(s) {
             lamports: await s.connection.getBalance(charlie.publicKey) + 1 }));
     tx.sign(s.operator, charlie);
     const signature = await s.connection.sendRawTransaction(tx.serialize(), { skipPreflight: true });
-    const confirmation = await s.connection.confirmTransaction({ signature, ...block }, 'confirmed');
-    assert.notEqual(confirmation.value.err, null, 'injected failure unexpectedly succeeded');
+    // web3.js returns the error, or throws the bare error if the transaction had already failed.
+    const failure = await s.connection.confirmTransaction({ signature, ...block }, 'confirmed')
+        .then(({ value }) => value.err, (error) => { if (error instanceof Error) throw error; return error; });
+    assert.deepEqual(failure, { InstructionError: [1, { Custom: 1 }] }, 'the injected transfer must fail after the buy');
     assert.deepEqual(await snapshot(), before, 'failed transaction did not roll back its successful buy instruction');
     checks.atomicRollbackAfterBuy = true;
 

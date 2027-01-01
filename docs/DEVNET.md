@@ -127,3 +127,42 @@ ABI checks, and private failure diagnostics. They do not prove that Anchor compi
 that the devnet deploy succeeded, or that a wallet trade landed. Complete engine
 local-validator tests and then the explicit devnet buy/sell acceptance flow before
 claiming those outcomes.
+
+## Reproducible build pilot
+
+The **Verifiable engine build** workflow builds the committed engine twice, in fresh
+directories, with Solana Verify 0.6.2 and the pinned Linux amd64 Agave 4.4.2 image. It
+fails if the two executable hashes differ. Both builds target SBPF v3, because
+[networks no longer accept new v0 programs](DEVELOPMENT.md#on-chain-development).
+
+It runs on pull requests that change the engine, the script, the toolchain or the
+workflow. It can also be started by hand once the workflow is on `main`; GitHub does not
+offer manual runs before that. For a manual run, leave `program_id` blank to use the source
+declaration, or enter a public program address. The override rewrites `declare_id!` the
+same way `prepare` does. The workflow needs no key and deploys nothing.
+
+A passing run publishes `sol_proj.so`, the IDL and `build.json`, which records the source
+commit, program ID, toolchain and hashes. To compare a deployed program, run this read-only
+command and check its output against `executable_hash`:
+
+```sh
+solana-verify get-program-hash "$PROGRAM_ID" --url https://api.devnet.solana.com
+```
+
+The hashes match only if the deployed file is the `sol_proj.so` from that run, built with
+the same program ID. **A program deployed by `deploy/devnet.py` will not match.** That tool
+runs `anchor build`, and Anchor 0.32.3 selects platform-tools v1.51.1; Solana Verify uses
+the image's default, v1.57. Different compilers give different bytes from the same source.
+Also compare `executable_hash`, not `binary_sha256`: Solana Verify ignores trailing zero
+bytes, which the loader adds as padding.
+
+To run it without GitHub Actions, use Linux amd64 with Docker, Python 3, Solana Verify 0.6.2
+and Anchor 0.32.3 on `PATH`. The script builds the current commit, not uncommitted changes,
+and requires an empty output directory.
+
+```sh
+bash scripts/verify-build.sh /path/to/empty/output "$PROGRAM_ID"
+```
+
+See the [authority rehearsal](AUTHORITY_REHEARSAL.md) for using a verified build in a
+multisig upgrade.
