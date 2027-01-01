@@ -738,6 +738,13 @@ fn pauses_closed_startup_and_season_boundaries() {
             .unwrap_err(),
         code(GameError::InvalidSeason)
     );
+    for limit in [1, 3] {
+        assert_eq!(
+            game.create_season_as(&admin, 3, START, START + 100, limit)
+                .unwrap_err(),
+            code(GameError::InvalidSeason)
+        );
+    }
     assert_eq!(
         game.create_season_as(&admin, 3, START + 100, START + 100, 2)
             .unwrap_err(),

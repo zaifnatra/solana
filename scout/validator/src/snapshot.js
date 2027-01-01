@@ -96,8 +96,8 @@ export function verifyBadgeInvariants(snapshot) {
         seasonIdStr = parseU64(snapshot.season.seasonId, 'season.seasonId').toString();
         requireNonEmptyString(snapshot.season.address, 'season.address');
         freeBadgeLimit = parseU64(snapshot.season.freeBadgeLimit, 'season.freeBadgeLimit');
-        if (freeBadgeLimit === 0n) {
-            pushErr('season.freeBadgeLimit must be >= 1');
+        if (freeBadgeLimit !== 2n) {
+            pushErr('season.freeBadgeLimit must be 2');
         }
         requireBoolean(snapshot.season.enrollmentPaused, 'season.enrollmentPaused');
         requireBoolean(snapshot.season.backingPaused, 'season.backingPaused');

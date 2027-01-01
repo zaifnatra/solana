@@ -42,7 +42,7 @@ function makeValidRawSnapshot() {
         genesisHash: 'GenesisHash111111111111111111111111111111111',
         slot: '18446744073709551615',
         programId: 'WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v',
-        idlSha256: '31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8',
+        idlSha256: 'd58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b',
         season: {
             seasonId: '1',
             address: 'SeasonPDA1',
@@ -166,6 +166,14 @@ test('snapshot validation rejects numbering gaps, limit violations, duplicates, 
     overLimit.players[1].freeBadgesUsed = '3';
     assert.equal(verifyBadgeInvariants(overLimit).ok, false);
     assert.ok(verifyBadgeInvariants(overLimit).errors.some((e) => e.includes('exceeded freeBadgeLimit')));
+
+    for (const limit of ['1', '3']) {
+        const wrongLimit = makeValidRawSnapshot();
+        wrongLimit.season.freeBadgeLimit = limit;
+        const result = verifyBadgeInvariants(wrongLimit);
+        assert.equal(result.ok, false);
+        assert.ok(result.errors.includes('season.freeBadgeLimit must be 2'));
+    }
 
     const dupBadge = makeValidRawSnapshot();
     dupBadge.badges.push({ ...dupBadge.badges[0], address: 'BadgeDup' });

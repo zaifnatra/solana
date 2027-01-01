@@ -153,6 +153,13 @@ class DevnetV2Test(unittest.TestCase):
         self.assertFalse(over["invariants"]["ok"])
         self.assertTrue(any("exceeded freeBadgeLimit" in e for e in over["invariants"]["errors"]))
 
+        for limit in ("1", "3"):
+            wrong_limit = copy.deepcopy(snap)
+            wrong_limit["season"]["freeBadgeLimit"] = limit
+            result = canonicalize_snapshot(wrong_limit)
+            self.assertFalse(result["invariants"]["ok"])
+            self.assertIn("season.freeBadgeLimit must be 2", result["invariants"]["errors"])
+
     def test_incident_triage_and_archive_proof(self) -> None:
         s1_man = load_fixture("season-1-manifest.v2.json")
         s1_obs = load_fixture("season-1-observed.v2.json")

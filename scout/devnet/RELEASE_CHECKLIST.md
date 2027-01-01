@@ -20,7 +20,7 @@ deploys or submits public RPC transactions.
   - `--no-pin-idl` and `--no-pin-program` are refused for Devnet manifests.
 - [ ] **Frozen ABI / IDL & Binary Binding**:
   - Rebuilt IDL matches pinned SHA-256
-    `31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8` and
+    `d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b` and
     `idl.address == manifest.program_id`.
   - All 12 v2 instructions, 6 account types, and 5 events are present; no sell,
     transfer, edit, close, withdraw, redeem, or payout instructions exist.

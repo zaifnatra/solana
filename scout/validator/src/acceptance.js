@@ -99,6 +99,20 @@ export async function runAcceptance(client) {
     assert.equal(zeroLimitSeason.error, 'InvalidSeason');
     checks.rejectsZeroFreeLimit = true;
 
+    for (const freeBadgeLimit of [1, 3]) {
+        const invalidLimit = record(
+            await client.createSeason({
+                seasonId,
+                startsAt: now - 60,
+                endsAt: now + 3600,
+                freeBadgeLimit,
+            }),
+        );
+        assert.equal(invalidLimit.ok, false);
+        assert.equal(invalidLimit.error, 'InvalidSeason');
+    }
+    checks.rejectsNonTwoFreeLimits = true;
+
     const seasonOk = record(
         await client.createSeason({
             seasonId,

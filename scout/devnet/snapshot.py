@@ -100,8 +100,8 @@ def verify_badge_invariants(snapshot: dict[str, Any]) -> dict[str, Any]:
         season_id_str = str(_parse_u64(season.get("seasonId"), "season.seasonId"))
         _require_non_empty_string(season.get("address"), "season.address")
         free_badge_limit = _parse_u64(season.get("freeBadgeLimit"), "season.freeBadgeLimit")
-        if free_badge_limit == 0:
-            errors.append("season.freeBadgeLimit must be >= 1")
+        if free_badge_limit != 2:
+            errors.append("season.freeBadgeLimit must be 2")
         _require_boolean(season.get("enrollmentPaused"), "season.enrollmentPaused")
         _require_boolean(season.get("backingPaused"), "season.backingPaused")
         _require_boolean(season.get("extraBadgesEnabled"), "season.extraBadgesEnabled")

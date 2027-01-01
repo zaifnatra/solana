@@ -10,17 +10,20 @@ instruction can sell, transfer, edit, close, or delete a badge.
 
 ## Build and test
 
-Needs Rust 1.89.0 (pinned in `rust-toolchain.toml`), Anchor 0.32.3, and Solana CLI
-4.4.2. Run from `scout/`:
+The pinned artifacts use Rust 1.89.0 for host tests, `anchor-lang` 0.32.3,
+Anchor CLI 0.32.1 for the IDL, and `cargo-build-sbf` 3.0.15 with platform-tools
+v1.51.1 for the binary. The local acceptance validator uses Agave 4.4.2. Keep
+the SBF compiler on `PATH` and use an offline Cargo cache. Run from `scout/`:
 
 ```sh
-cargo test --workspace --locked                                 # state-transition unit tests
-anchor build                                                    # builds target/deploy/scout_game.so and target/idl/scout_game.json
+cargo test --workspace --locked --offline
+cargo-build-sbf --skip-tools-install --no-rustup-override --offline --manifest-path programs/scout_game/Cargo.toml
+anchor idl build -p scout_game -o target/idl/scout_game.json -- --offline --locked
 cmp target/idl/scout_game.json programs/scout_game/idl/scout_game.json
-(cd programs/scout_game/program-tests && cargo test --locked)   # in-process LiteSVM program tests
+(cd programs/scout_game/program-tests && cargo test --locked --offline)
 ```
 
-`anchor build` writes an untracked `target/deploy/scout_game-keypair.json`. Load the
+`anchor build` may write an untracked `target/deploy/scout_game-keypair.json`. Load the
 program at its declared ID locally with:
 `solana-test-validator --upgradeable-program WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v target/deploy/scout_game.so <authority>`.
 Do not run `anchor keys sync`.
@@ -29,7 +32,8 @@ Do not run `anchor keys sync`.
 
 - **Program ID:** `WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v`
 - **Checked-in IDL:** [scout_game.json](programs/scout_game/idl/scout_game.json)
-- **IDL SHA-256:** `31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8`
+- **IDL SHA-256:** `d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b`
+- **SBF binary SHA-256:** `692fef8dc7e8d514aaafb0068723eaa6e63a199e8180ec409703ba68cc57c1af`
 
 CI fails if `anchor build` produces an IDL that differs from the checked-in file.
 Append new error codes at the end only; account layout changes require new versioned seeds.
@@ -57,7 +61,7 @@ All seeds use the `-v2` suffix. No account is ever closed.
 | `set_roles` | `admin` | `approver`, `enroller`, `extra_approver` | Rotates the non-admin roles; all four roles remain distinct and nonzero. |
 | `propose_admin` | `admin` | `next` | Sets `pending_admin` (`Pubkey::default()` cancels). |
 | `accept_admin` | `pending_admin` | *(none)* | Completes admin handover. |
-| `create_season` | `payer`, `admin` | `season_id`, `starts_at`, `ends_at`, `free_badge_limit` | Creates a season (`season_id != 0`, `free_badge_limit > 0`, `ends_at > starts_at`, `ends_at > now`). `extra_badges_enabled` starts `false`. Dates and `free_badge_limit` are immutable. |
+| `create_season` | `payer`, `admin` | `season_id`, `starts_at`, `ends_at`, `free_badge_limit` | Creates a season (`season_id != 0`, `free_badge_limit == 2`, `ends_at > starts_at`, `ends_at > now`). `extra_badges_enabled` starts `false`. Dates and `free_badge_limit` are immutable. |
 | `set_season_pauses` | `admin` | `enrollment_paused`, `backing_paused` | Pauses or resumes enrollment and backing. |
 | `set_season_extra_badges` | `admin` | `extra_badges_enabled` | Switches `back_extra` on or off for the season. |
 | `register_startup` | `payer`, `approver` | `startup_id` | Registers a startup once across all seasons, initially closed (`backing_enabled = false`). |
@@ -86,7 +90,7 @@ Codes start at `6000` in enum order:
 | 6003 | `Unauthorized` | Signer does not match the required role or authority. |
 | 6004 | `AccountMismatch` | Accounts do not belong to the same season or expected relation. |
 | 6005 | `InvalidIdentifier` | `startup_id` or `enrollment_id` is all zeros. |
-| 6006 | `InvalidSeason` | `season_id == 0`, `free_badge_limit == 0`, `ends_at <= starts_at`, or `ends_at <= now`. |
+| 6006 | `InvalidSeason` | `season_id == 0`, `free_badge_limit != 2`, `ends_at <= starts_at`, or `ends_at <= now`. |
 | 6007 | `SeasonNotActive` | Chain timestamp is outside `[starts_at, ends_at)`. |
 | 6008 | `EnrollmentPaused` | Enrollment is paused for this season. |
 | 6009 | `BackingPaused` | Backing is paused for this season. |

@@ -1379,7 +1379,7 @@
     {
       "code": 6006,
       "name": "InvalidSeason",
-      "msg": "A season needs a nonzero ID, a nonzero free badge limit, and must end after it starts and after now."
+      "msg": "A season needs a nonzero ID, exactly two free badges, and must end after it starts and after now."
     },
     {
       "code": 6007,

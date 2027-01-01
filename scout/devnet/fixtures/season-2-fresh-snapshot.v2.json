@@ -4,7 +4,7 @@
   "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "slot": "1200",
   "programId": "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v",
-  "idlSha256": "31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8",
+  "idlSha256": "d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b",
   "season": {
     "seasonId": "2",
     "address": "G1PJ7BxxHUJjA14sMYWSYCRmsTWjG477KnYB2eqHCtdM",
@@ -92,5 +92,5 @@
       "totalStartupBadges": "3"
     }
   },
-  "snapshotSha256": "e5548c5ee8d0d3e6acbce40dae05cb954c85f8c693cfca75e575343b5f27db24"
+  "snapshotSha256": "40b42ef415ade815a1d104286bfbd7c5ad2f84ebb9f924bbf613823438a71600"
 }

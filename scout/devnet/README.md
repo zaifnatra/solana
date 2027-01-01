@@ -18,7 +18,7 @@ standalone `scout_game` v2 badge program.
 | Artifact | Value |
 |---|---|
 | Program ID (v2) | `WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v` |
-| Frozen IDL SHA-256 | `31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8` |
+| Frozen IDL SHA-256 | `d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b` |
 | Snapshot Schema Version | `2` |
 | Default Free Badge Limit | `2` |
 | Devnet RPC URL | `https://api.devnet.solana.com` |

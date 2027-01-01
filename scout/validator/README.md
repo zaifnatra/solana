@@ -39,9 +39,9 @@ npm run accept
 ## ABI & Snapshot Coordination
 
 Consumes the v2 Anchor IDL (`scout_game`, `WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v`,
-SHA-256 `31725f1779391a751a2e5cca5137a267d6d58b9bd9207a212dfbc985181b0ae8`).
+SHA-256 `d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b`).
 The runner also requires the beta `.so` SHA-256
-`dc331e57fb17534f3382442b309e84adcc5678a4aab579f908ed8f011aa19839`
+`692fef8dc7e8d514aaafb0068723eaa6e63a199e8180ec409703ba68cc57c1af`
 before starting a validator. Update these pins only with a reviewed program build.
 Atomic single-slot snapshots (`src/snapshot.js`, `SNAPSHOT_SCHEMA_VERSION = 2`) use
 canonical `u64`/`i64` decimal strings, stable ASCII sort order, contiguous per-startup

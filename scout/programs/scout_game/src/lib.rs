@@ -133,7 +133,10 @@ pub mod scout_game {
     ) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         require!(
-            season_id != 0 && free_badge_limit > 0 && ends_at > starts_at && ends_at > now,
+            season_id != 0
+                && free_badge_limit == DEFAULT_FREE_BADGE_LIMIT
+                && ends_at > starts_at
+                && ends_at > now,
             GameError::InvalidSeason
         );
         let season = &mut ctx.accounts.season;

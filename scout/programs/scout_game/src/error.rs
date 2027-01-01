@@ -18,7 +18,7 @@ pub enum GameError {
     AccountMismatch,
     #[msg("The identifier must not be all zeros.")]
     InvalidIdentifier,
-    #[msg("A season needs a nonzero ID, a nonzero free badge limit, and must end after it starts and after now.")]
+    #[msg("A season needs a nonzero ID, exactly two free badges, and must end after it starts and after now.")]
     InvalidSeason,
     #[msg("The season has not started or has ended.")]
     SeasonNotActive,
