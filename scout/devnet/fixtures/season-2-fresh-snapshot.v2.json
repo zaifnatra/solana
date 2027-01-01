@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 2,
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "slot": "1200",
+  "programId": "3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM",
+  "idlSha256": "7cd1d333e5676e7f91b8245ab786e42eed2639c4a176cce2dc5a4b310a297b53",
+  "season": {
+    "seasonId": "2",
+    "address": "9V3mXP8PPyYj6En6juLR3JuwBse6d6oGSKGiED8HCoVX",
+    "freeBadgeLimit": "2",
+    "enrollmentPaused": false,
+    "backingPaused": false,
+    "extraBadgesEnabled": false,
+    "players": "2",
+    "freeBadges": "0",
+    "extraBadges": "0"
+  },
+  "startups": [
+    {
+      "startupId": "c5ca2a30ad87f6b5dddafcc05899e2c24cbcd7d7db2a778a60ba035473de3e8b",
+      "address": "AwYthL5zj97fffYKLJfAbV4anYTmVavipMFiT41dyKdX",
+      "backingEnabled": true,
+      "badgeCount": "2",
+      "freeBadges": "2",
+      "extraBadges": "0"
+    },
+    {
+      "startupId": "d8803dadb454ef9f0e3fdddcd307bd47e75b21b8f65ee20437eb178dffddec2d",
+      "address": "QA43Vuq7UdebXKgoCwdbqfxPTvpwHApavurD3z9cYyF",
+      "backingEnabled": true,
+      "badgeCount": "1",
+      "freeBadges": "1",
+      "extraBadges": "0"
+    }
+  ],
+  "players": [
+    {
+      "signer": "6jMKvUdn2Hm9vE7A4ww8CDvS6chR4zuaowo6y9XeJQsW",
+      "address": "7UdrB7poeZcqQxtmmt48pFm6xeCcbZFKTWV2pnXh8bbj",
+      "freeBadgesUsed": "0",
+      "extraBadgesUsed": "0"
+    },
+    {
+      "signer": "6r9B9Rmuhb9kkZT68RsuxDyVvravcbMWkjzpdhT6uTsc",
+      "address": "2xgU1WyLYXK6y6ppbJNQH8erMKawZfabuUmkyLvuNFmU",
+      "freeBadgesUsed": "0",
+      "extraBadgesUsed": "0"
+    }
+  ],
+  "badges": [
+    {
+      "startupId": "c5ca2a30ad87f6b5dddafcc05899e2c24cbcd7d7db2a778a60ba035473de3e8b",
+      "wallet": "6jMKvUdn2Hm9vE7A4ww8CDvS6chR4zuaowo6y9XeJQsW",
+      "address": "Cnh4voeQ4XZTwjDSMK82MjyjxwL7XFm58wL2npeyHtns",
+      "seasonId": "1",
+      "number": "1",
+      "kind": "free",
+      "backedAt": "1800000100",
+      "backedSlot": "950"
+    },
+    {
+      "startupId": "c5ca2a30ad87f6b5dddafcc05899e2c24cbcd7d7db2a778a60ba035473de3e8b",
+      "wallet": "6r9B9Rmuhb9kkZT68RsuxDyVvravcbMWkjzpdhT6uTsc",
+      "address": "8e6K9eKXuh9yaCRr74b1CzrnWoBfZ1CgbvcNp4V1qzqU",
+      "seasonId": "1",
+      "number": "2",
+      "kind": "free",
+      "backedAt": "1800000105",
+      "backedSlot": "951"
+    },
+    {
+      "startupId": "d8803dadb454ef9f0e3fdddcd307bd47e75b21b8f65ee20437eb178dffddec2d",
+      "wallet": "6jMKvUdn2Hm9vE7A4ww8CDvS6chR4zuaowo6y9XeJQsW",
+      "address": "3r5MZXoUpiTNuXYKGxs9eUAvSiLYVA2Jm8YXFvtCxW6q",
+      "seasonId": "1",
+      "number": "1",
+      "kind": "free",
+      "backedAt": "1800000200",
+      "backedSlot": "960"
+    }
+  ],
+  "invariants": {
+    "ok": true,
+    "errors": [],
+    "totals": {
+      "players": 2,
+      "startups": 2,
+      "badges": 3,
+      "seasonFreeBadges": "0",
+      "seasonExtraBadges": "0",
+      "totalStartupBadges": "3"
+    }
+  },
+  "snapshotSha256": "abb725a55f2aee4986dbbc2ba93ed73eb9c00c03bfc4da952f0c5b110f0cdf4f"
+}

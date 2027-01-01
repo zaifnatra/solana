@@ -1,11 +1,11 @@
-"""Pinned protocol constants and cluster guardrails for scout_game Devnet prep (#98)."""
+"""Pinned protocol constants and cluster guardrails for scout_game v2 Devnet prep."""
 
 import re
 
-MANIFEST_SCHEMA_VERSION = 1
-ABI_VERSION = 1
-SNAPSHOT_SCHEMA_VERSION = 1
-ARCHIVE_SCHEMA_VERSION = 1
+MANIFEST_SCHEMA_VERSION = 2
+ABI_VERSION = 2
+SNAPSHOT_SCHEMA_VERSION = 2
+ARCHIVE_SCHEMA_VERSION = 2
 
 DEVNET_CLUSTER = "devnet"
 LOCALNET_CLUSTER = "localnet"
@@ -21,22 +21,17 @@ TESTNET_GENESIS_HASH = "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
 FORBIDDEN_CLUSTERS = frozenset({"mainnet", "mainnet-beta", "testnet"})
 FORBIDDEN_GENESIS_HASHES = frozenset({MAINNET_GENESIS_HASH, TESTNET_GENESIS_HASH})
 
-FROZEN_PROGRAM_COMMIT_V1 = "998f4a187d043f26a31a0163669566b95abd8448"
-FROZEN_PROGRAM_ID_V1 = "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU"
-FROZEN_IDL_SHA256_V1 = "c807636e78bff8ef31317fe5e8602a46371e7429f6ffb8ac1b498330a4ceaa6e"
+FROZEN_PROGRAM_ID_V2 = "3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM"
+FROZEN_IDL_SHA256_V2 = "7cd1d333e5676e7f91b8245ab786e42eed2639c4a176cce2dc5a4b310a297b53"
 
-SLOPE_MICROCREDITS = 1_000_000
-FEE_BPS = 500
-INITIAL_GRANT = 10_000_000_000
-INITIAL_PLAYER_SEQUENCE = 1
-MAX_BUY_AMOUNT = 10_000
-MAX_MARKET_SUPPLY = 100_000
-MAX_ORDER_LIFETIME_SECS = 60
+DEFAULT_FREE_BADGE_LIMIT = 2
 U64_MAX = (1 << 64) - 1
+I64_MIN = -(1 << 63)
+I64_MAX = (1 << 63) - 1
 
 DEFAULT_PUBKEY = "11111111111111111111111111111111"
 
-REQUIRED_INSTRUCTIONS_V1 = frozenset(
+REQUIRED_INSTRUCTIONS_V2 = frozenset(
     {
         "initialize_config",
         "set_roles",
@@ -44,46 +39,50 @@ REQUIRED_INSTRUCTIONS_V1 = frozenset(
         "accept_admin",
         "create_season",
         "set_season_pauses",
-        "register_market",
-        "set_market",
+        "set_season_extra_badges",
+        "register_startup",
+        "set_startup",
         "enroll",
-        "buy",
-        "sell",
+        "back",
+        "back_extra",
     }
 )
 
-REQUIRED_ACCOUNTS_V1 = frozenset(
+REQUIRED_ACCOUNTS_V2 = frozenset(
     {
         "Config",
         "Season",
-        "Market",
+        "Startup",
         "Player",
         "Enrollment",
-        "Position",
+        "Badge",
     }
 )
 
-REQUIRED_EVENTS_V1 = frozenset(
+REQUIRED_EVENTS_V2 = frozenset(
     {
         "ConfigChanged",
         "SeasonChanged",
-        "MarketChanged",
+        "StartupChanged",
         "PlayerEnrolled",
-        "TradeExecuted",
+        "BadgeMinted",
     }
 )
 
 FORBIDDEN_INSTRUCTION_SUBSTRINGS = (
+    "sell",
     "transfer",
+    "edit",
+    "close",
     "withdraw",
     "redeem",
     "payout",
     "mint_to",
     "buy_token",
-    "sell_token",
 )
 
 BASE58_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 CANONICAL_U64_RE = re.compile(r"^(0|[1-9][0-9]*)$")
+CANONICAL_I64_RE = re.compile(r"^-?(0|[1-9][0-9]*)$")
 LOOPBACK_RPC_RE = re.compile(r"^http://(127\.0\.0\.1|localhost):([1-9][0-9]{0,4})/?$")

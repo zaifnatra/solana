@@ -1,4 +1,4 @@
-"""Offline season reset, archive proof, incident triage, and rollback rehearsal (#98)."""
+"""Offline season reset, archive proof, incident triage, and rollback rehearsal (v2)."""
 
 from __future__ import annotations
 
@@ -10,10 +10,8 @@ from .constants import (
     ARCHIVE_SCHEMA_VERSION,
     CANONICAL_U64_RE,
     FORBIDDEN_GENESIS_HASHES,
-    FROZEN_IDL_SHA256_V1,
-    FROZEN_PROGRAM_ID_V1,
-    INITIAL_GRANT,
-    INITIAL_PLAYER_SEQUENCE,
+    FROZEN_IDL_SHA256_V2,
+    FROZEN_PROGRAM_ID_V2,
     RETIRED_DEVNET_GENESIS_HASHES,
 )
 from .manifest import (
@@ -38,6 +36,7 @@ TRACKED_TRANSITION_FIELDS = (
     ("authorities", "admin"),
     ("authorities", "approver"),
     ("authorities", "enroller"),
+    ("authorities", "extra_approver"),
     ("authorities", "fee_sponsor"),
     ("authorities", "pending_admin"),
 )
@@ -76,22 +75,15 @@ def classify_incident(
     *,
     allow_localnet: bool = False,
     operator_confirmed_genesis: str | None = None,
-    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
-    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V2,
+    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V2,
 ) -> dict[str, Any]:
-    """Classify an observed cluster/account condition without ever permitting automatic reminting.
-
-    - Missing accounts or RPC outages trigger freeze + investigation, never a reset or remint.
-    - Non-32-byte / malformed genesis strings fail closed (`invalid_genesis`).
-    - Mainnet or testnet genesis hashes fail closed immediately (`forbidden_genesis`).
-    - A single observation of a valid distinct genesis hash does NOT confirm a reset;
-      it requires explicit `operator_confirmed_genesis` matching the observed 32-byte hash.
-    """
+    """Classify an observed cluster/account condition without ever permitting automatic reissue."""
     if not isinstance(manifest, dict):
         return {
             "classification": "invalid_manifest",
             "action": "abort_fail_closed",
-            "auto_remint_allowed": False,
+            "auto_reissue_allowed": False,
             "reset_confirmed": False,
             "operator_approval_required": True,
             "reasons": ["Manifest must be a JSON object"],
@@ -107,7 +99,7 @@ def classify_incident(
         return {
             "classification": "invalid_manifest",
             "action": "abort_fail_closed",
-            "auto_remint_allowed": False,
+            "auto_reissue_allowed": False,
             "reset_confirmed": False,
             "operator_approval_required": True,
             "reasons": man_check["errors"],
@@ -117,7 +109,7 @@ def classify_incident(
         return {
             "classification": "invalid_observation",
             "action": "abort_fail_closed",
-            "auto_remint_allowed": False,
+            "auto_reissue_allowed": False,
             "reset_confirmed": False,
             "operator_approval_required": True,
             "reasons": ["Observed state must be a JSON object"],
@@ -127,7 +119,7 @@ def classify_incident(
         return {
             "classification": "rpc_outage",
             "action": "freeze_and_investigate",
-            "auto_remint_allowed": False,
+            "auto_reissue_allowed": False,
             "reset_confirmed": False,
             "operator_approval_required": True,
             "reasons": [
@@ -141,7 +133,7 @@ def classify_incident(
             return {
                 "classification": "invalid_genesis",
                 "action": "abort_fail_closed",
-                "auto_remint_allowed": False,
+                "auto_reissue_allowed": False,
                 "reset_confirmed": False,
                 "operator_approval_required": True,
                 "reasons": [
@@ -153,7 +145,7 @@ def classify_incident(
             return {
                 "classification": "forbidden_genesis",
                 "action": "abort_fail_closed",
-                "auto_remint_allowed": False,
+                "auto_reissue_allowed": False,
                 "reset_confirmed": False,
                 "operator_approval_required": True,
                 "reasons": [f"Forbidden mainnet/testnet genesis_hash detected: {obs_genesis}"],
@@ -168,7 +160,7 @@ def classify_incident(
                 return {
                     "classification": "genesis_reset_confirmed",
                     "action": "archive_and_approve_new_season",
-                    "auto_remint_allowed": False,
+                    "auto_reissue_allowed": False,
                     "reset_confirmed": True,
                     "operator_approval_required": False,
                     "reasons": [
@@ -179,7 +171,7 @@ def classify_incident(
             return {
                 "classification": "genesis_changed_unconfirmed",
                 "action": "freeze_and_investigate_genesis_change",
-                "auto_remint_allowed": False,
+                "auto_reissue_allowed": False,
                 "reset_confirmed": False,
                 "operator_approval_required": True,
                 "reasons": [
@@ -193,12 +185,12 @@ def classify_incident(
         return {
             "classification": "missing_account",
             "action": "freeze_and_investigate",
-            "auto_remint_allowed": False,
+            "auto_reissue_allowed": False,
             "reset_confirmed": False,
             "operator_approval_required": True,
             "reasons": [
                 "Expected program or season account is missing on the same genesis; "
-                "investigate before any action and never auto-remint"
+                "investigate before any action and never auto-reissue badges"
             ],
         }
 
@@ -214,7 +206,7 @@ def classify_incident(
         return {
             "classification": "program_or_authority_mismatch",
             "action": "freeze_and_investigate",
-            "auto_remint_allowed": False,
+            "auto_reissue_allowed": False,
             "reset_confirmed": False,
             "operator_approval_required": True,
             "reasons": check["errors"],
@@ -223,7 +215,7 @@ def classify_incident(
     return {
         "classification": "healthy",
         "action": "continue",
-        "auto_remint_allowed": False,
+        "auto_reissue_allowed": False,
         "reset_confirmed": False,
         "operator_approval_required": False,
         "reasons": [],
@@ -235,21 +227,14 @@ def build_archive_proof(
     snapshot: dict[str, Any],
     *,
     allow_localnet: bool = False,
-    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
-    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V2,
+    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V2,
     require_frozen: bool = True,
     unplanned_reset: bool = False,
     allow_retired_devnet_genesis: bool = False,
     retired_devnet_genesis_hashes: frozenset[str] | set[str] | None = None,
 ) -> dict[str, Any]:
-    """Validate a season manifest + snapshot and emit a deterministic archived-evidence proof.
-
-    For planned rollovers (`unplanned_reset=False`), requires `buysPaused=True` and emits
-    `status="archived_evidence"` (`archive_kind="frozen_final"`).
-    For unplanned cluster resets (`unplanned_reset=True`), permits archiving the last
-    finalized running snapshot with `status="archived_unplanned_reset_evidence"`
-    (`archive_kind="pre_reset_running_snapshot"`). Both set `live_on_chain=False`.
-    """
+    """Validate a v2 season manifest + snapshot and emit a deterministic archived-evidence proof."""
     retired = (
         (
             retired_devnet_genesis_hashes
@@ -269,14 +254,14 @@ def build_archive_proof(
     snap_res = validate_snapshot_against_manifest(snapshot, manifest)
     errors = list(man_res["errors"]) + list(snap_res["errors"])
 
-    buys_paused = (
-        snapshot["season"].get("buysPaused")
+    backing_paused = (
+        snapshot["season"].get("backingPaused")
         if isinstance(snapshot, dict) and isinstance(snapshot.get("season"), dict)
         else None
     )
-    if require_frozen and not unplanned_reset and buys_paused is not True:
+    if require_frozen and not unplanned_reset and backing_paused is not True:
         errors.append(
-            "Season must have buysPaused=true before emitting a frozen final archive proof "
+            "Season must have backingPaused=true before emitting a frozen final archive proof "
             "(use unplanned_reset=True only for an unplanned cluster reset)"
         )
 
@@ -293,7 +278,7 @@ def build_archive_proof(
     if errors:
         return {"ok": False, "errors": errors, "archive": None}
 
-    if unplanned_reset and buys_paused is not True:
+    if unplanned_reset and backing_paused is not True:
         status = "archived_unplanned_reset_evidence"
         archive_kind = "pre_reset_running_snapshot"
     else:
@@ -321,7 +306,7 @@ def build_archive_proof(
 
 
 def verify_archive_proof(archive: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, Any]:
-    """Verify an archived-evidence proof against its underlying Snapshot v1."""
+    """Verify an archived-evidence proof against its underlying Snapshot v2."""
     errors: list[str] = []
     if not isinstance(archive, dict):
         return {"ok": False, "errors": ["Archive proof must be a JSON object"]}
@@ -365,24 +350,13 @@ def rehearse_season_reset(
     *,
     reset_reason: str = "scheduled_rollover",
     allow_localnet: bool = False,
-    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
-    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V2,
+    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V2,
     unplanned_reset: bool = False,
     approved_changes: set[str] | frozenset[str] | None = None,
     retired_devnet_genesis_hashes: frozenset[str] | set[str] | None = None,
 ) -> dict[str, Any]:
-    """Rehearse archiving a season and transitioning to a fresh approved season offline.
-
-    Enforces:
-    - Prior season manifest + snapshot are valid, conserved, and frozen (unless `unplanned_reset=True`
-      for `cluster_genesis_reset`).
-    - Next season manifest + snapshot are valid, conserved, and fail closed on mainnet/ABI/authority drift.
-    - Any change between seasons (program_id, idl_sha256, binary_sha256, genesis_hash, or authorities.*)
-      is reported and rejected unless explicitly listed in `approved_changes`.
-    - Season ID strictly increases and season PDA is distinct (no season ID reuse).
-    - Freshly enrolled players in the new season start at exact `INITIAL_GRANT` with `next_sequence == 1`
-      (matching scout_game's `enroll`), with zero carried-over positions, supply, reserve, or fees.
-    """
+    """Rehearse archiving a v2 season and transitioning to a fresh approved season offline."""
     errors: list[str] = []
     approved = set(approved_changes or ())
 
@@ -460,28 +434,22 @@ def rehearse_season_reset(
                     f"archived slot ({prev_snapshot['slot']})"
                 )
 
-        if len(next_snapshot["positions"]) != 0:
+        if next_snapshot["season"]["freeBadges"] != "0" or next_snapshot["season"]["extraBadges"] != "0":
             errors.append(
-                f"Fresh season snapshot must have 0 carried-over positions, got {len(next_snapshot['positions'])}"
+                "Fresh season snapshot must start with season freeBadges=0 and extraBadges=0"
             )
-        if next_snapshot["season"]["feeSink"] != "0":
+        next_sid_str = next_manifest["season"]["season_id"]
+        new_season_badges = [
+            b for b in next_snapshot["badges"] if b["seasonId"] == next_sid_str
+        ]
+        if new_season_badges:
             errors.append(
-                f"Fresh season snapshot must start with feeSink=0, got {next_snapshot['season']['feeSink']}"
+                f"Fresh season snapshot must have 0 badges issued in season {next_sid_str}, got {len(new_season_badges)}"
             )
-        for market in next_snapshot["markets"]:
-            if market["supply"] != "0" or market["reserve"] != "0" or market["fees"] != "0":
-                errors.append(
-                    f"Fresh season market {market['startupId']} must start with zero supply/reserve/fees"
-                )
         for player in next_snapshot["players"]:
-            if (
-                player["balance"] != str(INITIAL_GRANT)
-                or player["sequence"] != str(INITIAL_PLAYER_SEQUENCE)
-            ):
+            if player["freeBadgesUsed"] != "0" or player["extraBadgesUsed"] != "0":
                 errors.append(
-                    f"Fresh season player {player['signer']} must start at exact initial grant "
-                    f"{INITIAL_GRANT} with next_sequence {INITIAL_PLAYER_SEQUENCE} "
-                    "(no carried-over or auto-reminted state)"
+                    f"Fresh season player {player['signer']} must start with 0 free and 0 extra badges used"
                 )
 
     summary = None
@@ -516,10 +484,10 @@ def verify_rollback_posture(
     observed: dict[str, Any] | None = None,
     *,
     allow_localnet: bool = False,
-    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
-    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V2,
+    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V2,
 ) -> dict[str, Any]:
-    """Verify rollback posture: finalized on-chain enrollment & buys paused, non-stale slot, exits intact."""
+    """Verify rollback posture: finalized on-chain enrollment & backing paused, existing badges intact."""
     man_res = validate_manifest(
         manifest,
         allow_localnet=allow_localnet,
@@ -532,14 +500,20 @@ def verify_rollback_posture(
     if isinstance(manifest, dict) and isinstance(manifest.get("season"), dict):
         if manifest["season"].get("enrollment_paused") is not True:
             errors.append("Rollback posture requires manifest.season.enrollment_paused=true")
-        if manifest["season"].get("buys_paused") is not True:
-            errors.append("Rollback posture requires manifest.season.buys_paused=true")
+        if manifest["season"].get("backing_paused") is not True:
+            errors.append("Rollback posture requires manifest.season.backing_paused=true")
 
     if isinstance(snapshot, dict) and isinstance(snapshot.get("season"), dict):
-        if snapshot["season"].get("buysPaused") is not True:
-            errors.append("Rollback posture requires snapshot.season.buysPaused=true")
+        if snapshot["season"].get("enrollmentPaused") is not True:
+            errors.append("Rollback posture requires snapshot.season.enrollmentPaused=true")
+        if snapshot["season"].get("backingPaused") is not True:
+            errors.append("Rollback posture requires snapshot.season.backingPaused=true")
 
-    hwm_str = (manifest.get("season") or {}).get("slot_high_water_mark") if isinstance(manifest, dict) else None
+    hwm_str = (
+        (manifest.get("season") or {}).get("slot_high_water_mark")
+        if isinstance(manifest, dict)
+        else None
+    )
     snap_slot_str = snapshot.get("slot") if isinstance(snapshot, dict) else None
     if (
         isinstance(hwm_str, str)
@@ -555,7 +529,7 @@ def verify_rollback_posture(
 
     if not isinstance(observed, dict):
         errors.append(
-            "Rollback verification requires finalized observed on-chain season state proving enrollment_paused=true"
+            "Rollback verification requires finalized observed on-chain season state proving pauses are enabled"
         )
     else:
         obs_res = verify_observed_cluster_state(
@@ -592,20 +566,20 @@ def verify_rollback_posture(
                 errors.append(
                     "On-chain observed season.enrollment_paused is not true; enrollment is still open"
                 )
-            if obs_season.get("buys_paused") is not True:
+            if obs_season.get("backing_paused") is not True:
                 errors.append(
-                    "On-chain observed season.buys_paused is not true; buys are still open"
+                    "On-chain observed season.backing_paused is not true; backing is still open"
                 )
 
-    open_positions = 0
-    if isinstance(snapshot, dict) and isinstance(snapshot.get("positions"), list):
-        open_positions = sum(
-            1 for p in snapshot["positions"] if isinstance(p, dict) and p.get("quantity") != "0"
-        )
+    preserved_badges = (
+        len(snapshot["badges"])
+        if isinstance(snapshot, dict) and isinstance(snapshot.get("badges"), list)
+        else 0
+    )
 
     return {
         "ok": len(errors) == 0,
         "errors": errors,
-        "open_positions_eligible_for_exit": open_positions if len(errors) == 0 else None,
+        "existing_badges_preserved": preserved_badges if len(errors) == 0 else None,
         "snapshot_sha256": snap_res.get("snapshotSha256"),
     }

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Offline CLI for scout_game Devnet manifest validation and season reset rehearsal (#98).
+"""Offline CLI for scout_game v2 Devnet manifest validation and season reset rehearsal.
 
 Never submits public RPC transactions, never deploys programs, and fails closed on
-mainnet, unsupported genesis hashes, or program/IDL/PDA/authority mismatches.
+mainnet, unknown/unsupported networks, or program/IDL/PDA/authority mismatches.
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ import urllib.request
 
 from .constants import (
     FORBIDDEN_GENESIS_HASHES,
-    FROZEN_IDL_SHA256_V1,
-    FROZEN_PROGRAM_ID_V1,
+    FROZEN_IDL_SHA256_V2,
+    FROZEN_PROGRAM_ID_V2,
     LOOPBACK_RPC_RE,
 )
 from .manifest import validate_manifest, verify_observed_cluster_state
@@ -88,15 +88,15 @@ def main(argv: list[str] | None = None) -> int:
     p_man.add_argument(
         "--no-pin-idl",
         action="store_true",
-        help="Skip pinned v1 IDL SHA-256 check (localnet rehearsal only; refused for devnet)",
+        help="Skip pinned v2 IDL SHA-256 check (localnet rehearsal only; refused for devnet)",
     )
     p_man.add_argument(
         "--no-pin-program",
         action="store_true",
-        help="Skip pinned v1 program ID check (localnet rehearsal only; refused for devnet)",
+        help="Skip pinned v2 program ID check (localnet rehearsal only; refused for devnet)",
     )
 
-    p_snap = sub.add_parser("validate-snapshot", help="Validate a Snapshot Schema v1 file offline")
+    p_snap = sub.add_parser("validate-snapshot", help="Validate a Snapshot Schema v2 file offline")
     p_snap.add_argument("--snapshot", type=Path, required=True)
     p_snap.add_argument("--manifest", type=Path, default=None)
 
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Explicit opt-in when verifying cluster/config before create_season has run",
     )
 
-    p_tri = sub.add_parser("triage", help="Classify an observed cluster incident without reminting")
+    p_tri = sub.add_parser("triage", help="Classify an observed cluster incident without reissuing")
     p_tri.add_argument("--manifest", type=Path, required=True)
     p_tri.add_argument("--observed", type=Path, required=True)
     p_tri.add_argument("--allow-localnet", action="store_true")
@@ -172,12 +172,12 @@ def main(argv: list[str] | None = None) -> int:
                     "ok": False,
                     "errors": [
                         "--no-pin-idl and --no-pin-program are restricted to localnet rehearsal "
-                        "(--allow-localnet with a localnet manifest); devnet manifests always enforce v1 pins"
+                        "(--allow-localnet with a localnet manifest); devnet manifests always enforce v2 pins"
                     ],
                 }
             else:
-                expected_idl = None if args.no_pin_idl else FROZEN_IDL_SHA256_V1
-                expected_prog = None if args.no_pin_program else FROZEN_PROGRAM_ID_V1
+                expected_idl = None if args.no_pin_idl else FROZEN_IDL_SHA256_V2
+                expected_prog = None if args.no_pin_program else FROZEN_PROGRAM_ID_V2
                 result = validate_manifest(
                     manifest,
                     allow_localnet=args.allow_localnet,

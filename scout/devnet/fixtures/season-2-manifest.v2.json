@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "abi_version": 2,
+  "cluster": "devnet",
+  "rpc_url": "https://api.devnet.solana.com",
+  "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "program_id": "3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM",
+  "idl_sha256": "7cd1d333e5676e7f91b8245ab786e42eed2639c4a176cce2dc5a4b310a297b53",
+  "binary_sha256": "a70030b0606fbdb710dd72daeda1c61547cea5382fdb0dd652e5b933f45b90c3",
+  "authorities": {
+    "upgrade_authority": "DWrYrbcLn8mNksREHw4w15riaRKCt1qcyydgFM2crhCT",
+    "admin": "12fGpA5zT7BL79ABjD2cumsWP8tNW4PvynwsvzCU6WVM",
+    "approver": "3E9bUj4nk6jEm1g77QvMDqi4NuQ5nhcHXdtywfC9CfX3",
+    "enroller": "7A2fn74USwQZXTtUf5DYb7c4aFLTvkRy14jwQ4sTukkJ",
+    "extra_approver": "9Gau357CiU21ew9ch1DyAxUz1Cmwewidye33QHeumKn7",
+    "fee_sponsor": "B1rZVv4dUW6DoTgFfpAgo8DwG8bZ8S73GWvHE7YY1g7J",
+    "pending_admin": null
+  },
+  "pdas": {
+    "config": "8JNkhn3YEKeH89e22v3cs943iB3kGEqFNbeZTsqvvKcS",
+    "season": "9V3mXP8PPyYj6En6juLR3JuwBse6d6oGSKGiED8HCoVX"
+  },
+  "season": {
+    "season_id": "2",
+    "starts_at": 1810000000,
+    "ends_at": 1820000000,
+    "free_badge_limit": "2",
+    "slot_high_water_mark": "1200",
+    "enrollment_paused": false,
+    "backing_paused": false,
+    "extra_badges_enabled": false
+  },
+  "limits": {
+    "free_badge_limit": "2"
+  },
+  "notes": "Offline Devnet Season 2 rehearsal fixture (non-live)."
+}
