@@ -1,102 +1,106 @@
-# Startup discovery game program
+# Supporter badge program (`scout_game` v2)
 
-> Puul is moving to [badges](../README.md#where-puul-is-going), which have no credits and
-> no price curve. This page describes the program as it is today. Fix it, but add no
-> trading features.
+`scout_game` is a standalone Anchor program for non-transferable supporter badges on
+Solana test networks. Enrolled wallets back registered startups and receive permanent,
+sequentially numbered badges (`Free` or `Bought`) stamped with the chain's timestamp
+and slot.
 
-`scout_game` is a free game on Solana test networks. Players get virtual credits,
-buy and sell virtual units of startups on a bonding curve, and keep a dated record
-of what they found first. Credits and units are numbers in this program's accounts.
-There is no token mint, and no instruction can deposit, transfer, redeem or withdraw
-them. They have no value.
-
-This is a separate Anchor workspace. It shares one file with the engine: the pricing
-in `engine/programs/sol_proj/src/curve.rs`, which `programs/scout_game/curve`
-compiles in place.
+There is no token mint, credit balance, price curve, fee, reserve, or payout. No
+instruction can sell, transfer, edit, close, or delete a badge.
 
 ## Build and test
 
-Needs the versions that CI uses: Rust 1.89.0 (pinned here), Anchor 0.32.3 and Solana
-CLI 4.4.2. Run everything from `scout/`:
+Needs Rust 1.89.0 (pinned in `rust-toolchain.toml`), Anchor 0.32.3, and Solana CLI
+4.4.2. Run from `scout/`:
 
 ```sh
-cargo test --workspace --locked      # rules, pricing and golden vectors; no Solana tools
-anchor build                         # program in target/deploy, IDL in target/idl
+cargo test --workspace --locked                                 # state-transition unit tests
+anchor build                                                    # builds target/deploy/scout_game.so and target/idl/scout_game.json
 cmp target/idl/scout_game.json programs/scout_game/idl/scout_game.json
-(cd programs/scout_game/program-tests && cargo test --locked)   # needs the build above
+(cd programs/scout_game/program-tests && cargo test --locked)   # in-process LiteSVM program tests
 ```
 
-The last command runs the built program in an in-process simulator. It uses no
-validator and no network.
-
-`anchor build` also writes a random `target/deploy/scout_game-keypair.json`. It does
-not match the declared program ID, and it is ignored by git. To run the program
-locally, load it at its declared address with
-`solana-test-validator --upgradeable-program <program ID> target/deploy/scout_game.so <authority>`.
+`anchor build` writes an untracked `target/deploy/scout_game-keypair.json`. Load the
+program at its declared ID locally with:
+`solana-test-validator --upgradeable-program 3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM target/deploy/scout_game.so <authority>`.
 Do not run `anchor keys sync`.
 
-## Interface
+## Interface (v2)
 
-The checked-in [IDL](programs/scout_game/idl/scout_game.json) is the v1 interface, and
-CI fails if the build produces a different one. [Golden vectors](programs/scout_game/vectors/v1.json)
-give exact results for quotes and one trading history; integers are decimal strings.
+- **Program ID:** `3twj2ejqYzbrptSskqLmEg4LwbZTVs7ZKteJXQgoeFYM`
+- **Checked-in IDL:** [scout_game.json](programs/scout_game/idl/scout_game.json)
+- **IDL SHA-256:** `7cd1d333e5676e7f91b8245ab786e42eed2639c4a176cce2dc5a4b310a297b53`
 
-If you change the interface, copy `target/idl/scout_game.json` over the checked-in
-file and tell the clients. Add errors at the end only. A changed account layout needs
-new `-v2` seeds.
+CI fails if `anchor build` produces an IDL that differs from the checked-in file.
+Append new error codes at the end only; account layout changes require new versioned seeds.
+
+### Accounts and PDA seeds
+
+All seeds use the `-v2` suffix. No account is ever closed.
 
 | Account | Seeds | Bytes | Rent-exempt lamports |
 | --- | --- | --- | --- |
-| Config | `config-v1` | 169 | 2,067,120 |
-| Season | `season-v1`, season ID (u64 little-endian) | 83 | 1,468,560 |
-| Market | `market-v1`, season, startup ID (32 bytes) | 106 | 1,628,640 |
-| Player | `player-v1`, season, wallet | 129 | 1,788,720 |
-| Enrollment | `enrollment-v1`, season, enrollment ID (32 bytes) | 105 | 1,621,680 |
-| Position | `position-v1`, market, player | 97 | 1,566,000 |
+| `Config` | `b"config-v2"` | 201 | 2,289,840 |
+| `Season` | `b"season-v2"`, `season_id` (`u64` LE) | 68 | 1,364,160 |
+| `Startup` | `b"startup-v2"`, `startup_id` (`[u8; 32]`) | 74 | 1,405,920 |
+| `Player` | `b"player-v2"`, `season`, `wallet` | 129 | 1,788,720 |
+| `Enrollment` | `b"enrollment-v2"`, `season`, `enrollment_id` (`[u8; 32]`) | 105 | 1,621,680 |
+| `Badge` | `b"badge-v2"`, `startup`, `wallet` | 106 | 1,628,640 |
 
-Rent is at the default rate. A sponsor pays for Player and Enrollment on `enroll`, and
-for Position on the first `buy` in a market. No account is ever closed.
+`BadgeKind` is a 1-byte enum: `Free` (`0`) or `Bought` (`1`).
 
-## Rules
+### Instructions
 
-- One credit is 1,000,000 microcredits. Every amount is an integer.
-- `enroll` grants 10,000 credits. A wallet and an enrollment ID each work once per
-  season, and the enroller must co-sign.
-- The fee is 5% of the curve amount, rounded down. It goes to the market's `fees`, and
-  nothing can take it out.
-- An order carries the player's next sequence, a limit that includes the fee, and an
-  expiry at most 60 seconds ahead. A price equal to the limit passes.
-- One buy is at most 10,000 units, and a market holds at most 100,000.
-- A sell needs only the player's signature. A pause, a closed market, a lower cap or
-  the end of the season cannot block it.
-- After each trade the program checks that the market's reserve equals the curve from
-  zero to its supply, and that the season's credits plus reserves plus fees equal all
-  grants.
+| Instruction | Signers | Args | Effect |
+| --- | --- | --- | --- |
+| `initialize_config` | `upgrade_authority` | `genesis_hash`, `admin`, `approver`, `enroller`, `extra_approver` | Creates `Config` once; refuses zero or mainnet genesis hash and requires four distinct nonzero role keys. |
+| `set_roles` | `admin` | `approver`, `enroller`, `extra_approver` | Rotates the non-admin roles; all four roles remain distinct and nonzero. |
+| `propose_admin` | `admin` | `next` | Sets `pending_admin` (`Pubkey::default()` cancels). |
+| `accept_admin` | `pending_admin` | *(none)* | Completes admin handover. |
+| `create_season` | `payer`, `admin` | `season_id`, `starts_at`, `ends_at`, `free_badge_limit` | Creates a season (`season_id != 0`, `free_badge_limit > 0`, `ends_at > starts_at`, `ends_at > now`). `extra_badges_enabled` starts `false`. Dates and `free_badge_limit` are immutable. |
+| `set_season_pauses` | `admin` | `enrollment_paused`, `backing_paused` | Pauses or resumes enrollment and backing. |
+| `set_season_extra_badges` | `admin` | `extra_badges_enabled` | Switches `back_extra` on or off for the season. |
+| `register_startup` | `payer`, `approver` | `startup_id` | Registers a startup once across all seasons, initially closed (`backing_enabled = false`). |
+| `set_startup` | `approver` | `backing_enabled` | Opens or closes a startup for new badges. |
+| `enroll` | `payer`, `wallet`, `enroller` | `enrollment_id` | Enrolls `wallet` once per season and consumes `enrollment_id` once per season. |
+| `back` | `payer`, `wallet` | *(none)* | Mints one `Free` badge if `free_badges_used < free_badge_limit`, startup is open, season is active and unpaused. Program sets `number`, `kind`, `backed_at`, `backed_slot`. |
+| `back_extra` | `payer`, `wallet`, `extra_approver` | *(none)* | Mints one `Bought` badge when `extra_badges_enabled` is `true`, `free_badges_used >= free_badge_limit`, and `extra_approver` signs. |
 
-## Roles
+### Events
 
-| Role | Can do |
-| --- | --- |
-| Upgrade authority | Create the configuration once; replace the program |
-| Admin | Create seasons, pause enrolling and buying, assign the other roles, hand over |
-| Approver | Register startups, open or close buying, set a market's cap |
-| Enroller | Co-sign enrollments |
-| Payer | Pay rent and network fees, nothing else |
+- `ConfigChanged`: `genesis_hash`, `admin`, `pending_admin`, `approver`, `enroller`, `extra_approver`
+- `SeasonChanged`: `season`, `season_id`, `starts_at`, `ends_at`, `free_badge_limit`, `enrollment_paused`, `backing_paused`, `extra_badges_enabled`
+- `StartupChanged`: `startup`, `startup_id`, `backing_enabled`, `badge_count`
+- `PlayerEnrolled`: `season`, `season_id`, `player`, `wallet`, `enrollment_id`, `timestamp`
+- `BadgeMinted`: `season`, `season_id`, `startup`, `startup_id`, `player`, `wallet`, `badge`, `number`, `kind`, `free_badges_used`, `extra_badges_used`, `timestamp`, `slot`
 
-Admin, approver and enroller must be three different keys. No role can change a
-balance, a position or a price, but the upgrade authority can replace the program
-that enforces this.
+### Error codes
 
-## Limits to know about
+Codes start at `6000` in enum order:
 
-- One grant per person depends on the enroller giving each person one enrollment ID.
-  The program only stops a wallet or an ID from being used twice.
-- Everything here is public. Startup and enrollment IDs must be random or keyed, never
-  a name, an email address or a plain hash of one. A wallet links a player's activity
-  across seasons.
-- A program cannot read its cluster's genesis hash. `genesis_hash` is what the admin
-  stated, so clients must compare it with `getGenesisHash`. Mainnet's hash is refused.
-- Events are ordinary logs, which an RPC can truncate. Put one game instruction in a
-  transaction, and check account state before you trust an event.
-- A lost wallet cannot be replaced within a season.
-- Every trade writes the season account, so trades in one season run one at a time.
+| Code | Name | Meaning |
+| --- | --- | --- |
+| 6000 | `MathOverflow` | Integer overflow in counter arithmetic. |
+| 6001 | `InvalidCluster` | `genesis_hash` is all zeros or matches mainnet-beta (`5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d`). |
+| 6002 | `InvalidRoles` | `admin`, `approver`, `enroller`, and `extra_approver` are not four distinct nonzero keys. |
+| 6003 | `Unauthorized` | Signer does not match the required role or authority. |
+| 6004 | `AccountMismatch` | Accounts do not belong to the same season or expected relation. |
+| 6005 | `InvalidIdentifier` | `startup_id` or `enrollment_id` is all zeros. |
+| 6006 | `InvalidSeason` | `season_id == 0`, `free_badge_limit == 0`, `ends_at <= starts_at`, or `ends_at <= now`. |
+| 6007 | `SeasonNotActive` | Chain timestamp is outside `[starts_at, ends_at)`. |
+| 6008 | `EnrollmentPaused` | Enrollment is paused for this season. |
+| 6009 | `BackingPaused` | Backing is paused for this season. |
+| 6010 | `StartupNotOpen` | Startup `backing_enabled` is `false`. |
+| 6011 | `FreeBadgeLimitReached` | Player has already used `season.free_badge_limit` free badges. |
+| 6012 | `ExtraBadgesDisabled` | `season.extra_badges_enabled` is `false`. |
+| 6013 | `FreeBadgesRemaining` | Player still has unused free badges in this season. |
+| 6014 | `InvariantViolated` | Account counters failed post-mutation invariant checks. |
+
+## Roles and invariants
+
+- **Role separation:** `admin`, `approver`, `enroller`, and `extra_approver` must be four distinct nonzero keys. `payer` pays rent and network fees only.
+- **One badge per wallet and startup:** `Badge` is seeded by `(startup, wallet)` across all seasons, so backing the same startup again fails in every season for both free and extra badges.
+- **Contiguous numbering:** Every accepted `back` or `back_extra` increments `startup.badge_count` by 1 and assigns that value to `badge.number`, keeping `startup.free_badges + startup.extra_badges == startup.badge_count`.
+- **Immutability:** Pausing a season, closing a startup, or ending a season stops new badges only; existing badges are never modified or closed.
+- **Opaque identifiers:** `startup_id` and `enrollment_id` must be opaque 32-byte values (never names, emails, or URLs).
+- **Cluster check:** Because a program cannot read its cluster's genesis hash directly, clients must compare `Config.genesis_hash` with RPC `getGenesisHash` and reject mainnet or unknown networks.
