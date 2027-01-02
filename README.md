@@ -23,9 +23,12 @@ with others.
 
 There will be no coins to buy or sell. For tax reasons, badges can't be resold either.
 
-Badges are not built yet. Until they are, the hosted app keeps practice trading. This
-engine and [`scout/`](scout/README.md) still use coins, credits and a price curve. They get
-fixes, but no new trading features.
+The badge program is built: see [`scout/`](scout/README.md). It runs on Solana devnet, and the
+free beta is at [puul.fund/scout](https://puul.fund/scout). Each supporter gets two free badges
+per season.
+
+The hosted app keeps practice trading for now. The engine in this repository still uses coins
+and a price curve. It gets fixes, but no new trading features.
 
 ## Run it
 
