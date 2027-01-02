@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated local-validator runner for the Scout startup discovery game program.
+# Isolated local-validator runner for the scout_game v2 badge program.
 #
 # Usage:
 #   ./run.sh accept [cli flags]    Build scout/ Anchor workspace, start an isolated
@@ -8,10 +8,9 @@
 #   ./run.sh check-ports           Verify the configured RPC, WS, and faucet ports are free.
 #
 # Environment overrides:
-#   SCOUT_PROGRAM_DIR         Path to standalone Anchor workspace (default: ../../scout)
+#   SCOUT_PROGRAM_DIR         Path to standalone Anchor workspace (default: ../)
 #   SCOUT_IDL                 Path to generated IDL JSON (auto-detected under target/idl/ or programs/scout_game/idl/)
 #   SCOUT_SO                  Path to compiled .so (auto-detected under target/deploy/scout_game.so)
-#   SCOUT_VECTORS             Path to published vectors JSON (auto-detected under programs/scout_game/vectors/v1.json)
 #   SCOUT_EXPECTED_SO_SHA256  Expected SHA-256 of .so (required when SCOUT_NO_BUILD=1)
 #   SCOUT_EXPECTED_IDL_SHA256 Expected SHA-256 of IDL JSON (required when SCOUT_NO_BUILD=1)
 #   SCOUT_RPC_PORT            Local RPC port (default: 18899; WS uses RPC_PORT + 1)
@@ -35,6 +34,9 @@ DEFAULT_DYN_START=$((GOSSIP_PORT + 1))
 DEFAULT_DYN_END=$((GOSSIP_PORT + 65))
 DYNAMIC_PORT_RANGE=${SCOUT_DYNAMIC_PORT_RANGE:-"${DEFAULT_DYN_START}-${DEFAULT_DYN_END}"}
 RPC_URL="http://127.0.0.1:${RPC_PORT}"
+PINNED_PROGRAM_ID="WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v"
+PINNED_IDL_SHA256="d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b"
+PINNED_SO_SHA256="1f8af497432aeb2f659ad7dc6a0b6b3f35a6751a67682ddabeadb19e48da4d4d"
 
 if [[ "$mode" == "check-ports" ]]; then
     node src/ports.js --check-validator \
@@ -74,7 +76,6 @@ SCOUT_DIR=${SCOUT_PROGRAM_DIR:-$(cd "$SCRIPT_DIR/.." && pwd)}
 if [[ "${SCOUT_NO_BUILD:-0}" != "1" ]]; then
     if [[ ! -f "$SCOUT_DIR/Anchor.toml" ]]; then
         echo "Standalone scout Anchor workspace not found at $SCOUT_DIR/Anchor.toml." >&2
-        echo "Ensure #96's standalone program workspace is present before running real acceptance." >&2
         exit 2
     fi
 fi
@@ -85,7 +86,7 @@ fi
 
 if [[ "${SCOUT_NO_BUILD:-0}" != "1" ]]; then
     echo "› anchor build ($SCOUT_DIR)" >&2
-    (cd "$SCOUT_DIR" && anchor build)
+    (cd "$SCOUT_DIR" && CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}" anchor build)
 fi
 
 IDL_PATH=${SCOUT_IDL:-}
@@ -131,6 +132,11 @@ if [[ "${SCOUT_NO_BUILD:-0}" == "1" ]]; then
     fi
 fi
 
+if [[ "$PROGRAM_ID" != "$PINNED_PROGRAM_ID" || "$IDL_SHA256" != "$PINNED_IDL_SHA256" || "$SO_SHA256" != "$PINNED_SO_SHA256" ]]; then
+    echo "Scout v2 program ID, IDL, or binary differs from the pinned beta artifacts." >&2
+    exit 1
+fi
+
 if [[ -n "${SCOUT_EXPECTED_SO_SHA256:-}" && "$SO_SHA256" != "$SCOUT_EXPECTED_SO_SHA256" ]]; then
     echo "Program .so SHA-256 mismatch: expected $SCOUT_EXPECTED_SO_SHA256, got $SO_SHA256" >&2
     exit 1
@@ -147,25 +153,6 @@ if [[ "${SCOUT_NO_BUILD:-0}" != "1" && -f "$COMPANION_IDL" && "$IDL_PATH" != "$C
     if [[ "$IDL_SHA256" != "$COMPANION_SHA256" ]]; then
         echo "Generated IDL ($IDL_SHA256) does not match checked-in companion IDL ($COMPANION_SHA256)." >&2
         exit 1
-    fi
-fi
-
-VECTORS_ARGS=()
-HAS_VECTORS_ARG=0
-for arg in "$@"; do
-    [[ "$arg" == "--vectors" ]] && HAS_VECTORS_ARG=1
-done
-if [[ $HAS_VECTORS_ARG -eq 0 ]]; then
-    VECTORS_PATH=${SCOUT_VECTORS:-}
-    if [[ -z "$VECTORS_PATH" && -f "$SCOUT_DIR/programs/scout_game/vectors/v1.json" ]]; then
-        VECTORS_PATH="$SCOUT_DIR/programs/scout_game/vectors/v1.json"
-    fi
-    if [[ -n "$VECTORS_PATH" ]]; then
-        if [[ ! -f "$VECTORS_PATH" ]]; then
-            echo "Vectors file not found: $VECTORS_PATH" >&2
-            exit 1
-        fi
-        VECTORS_ARGS=(--vectors "$VECTORS_PATH")
     fi
 fi
 
@@ -262,5 +249,4 @@ node src/cli.js \
     --rpc-url "$RPC_URL" \
     --idl "$IDL_PATH" \
     --upgrade-authority-keypair "$AUTH_KEYPAIR" \
-    ${VECTORS_ARGS[@]+"${VECTORS_ARGS[@]}"} \
     "$@"

@@ -1,0 +1,29 @@
+{
+  "commitment": "finalized",
+  "slot": "1000",
+  "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "program_id": "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v",
+  "program_executable": true,
+  "program_binary_sha256": "1f8af497432aeb2f659ad7dc6a0b6b3f35a6751a67682ddabeadb19e48da4d4d",
+  "idl_sha256": "d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b",
+  "upgrade_authority": "DWrYrbcLn8mNksREHw4w15riaRKCt1qcyydgFM2crhCT",
+  "config": {
+    "owner": "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v",
+    "address": "6qUR6ohHUFZZzWKnASCrg3ruDzc7FMNYuMuagNxM5Vj8",
+    "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+    "admin": "12fGpA5zT7BL79ABjD2cumsWP8tNW4PvynwsvzCU6WVM",
+    "pending_admin": null,
+    "approver": "3E9bUj4nk6jEm1g77QvMDqi4NuQ5nhcHXdtywfC9CfX3",
+    "enroller": "7A2fn74USwQZXTtUf5DYb7c4aFLTvkRy14jwQ4sTukkJ",
+    "extra_approver": "9Gau357CiU21ew9ch1DyAxUz1Cmwewidye33QHeumKn7"
+  },
+  "season": {
+    "owner": "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v",
+    "address": "5KWvHu84ctCyQ4Y9LNDvqVDs6mz9CR2Eb94HPdhAqZna",
+    "season_id": "1",
+    "free_badge_limit": "2",
+    "enrollment_paused": true,
+    "backing_paused": true,
+    "extra_badges_enabled": false
+  }
+}

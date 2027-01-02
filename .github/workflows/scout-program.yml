@@ -7,7 +7,6 @@ on:
     paths:
       - 'scout/*'
       - 'scout/programs/**'
-      - 'engine/programs/sol_proj/src/curve.rs'
       - '.github/actions/solana-anchor-toolchain/**'
       - '.github/workflows/scout-program.yml'
 
@@ -42,7 +41,7 @@ jobs:
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Rules, pricing and golden vectors
+      - name: Rules and unit tests
         run: cargo test --workspace --locked
 
       - name: Install Solana CLI and Anchor

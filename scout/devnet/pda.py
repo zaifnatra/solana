@@ -1,4 +1,4 @@
-"""Pure-Python canonical Solana 32-byte Base58 and ed25519 PDA derivation (#98)."""
+"""Pure-Python canonical Solana 32-byte Base58 and ed25519 PDA derivation (v2)."""
 
 from __future__ import annotations
 
@@ -88,10 +88,28 @@ def find_program_address(seeds: list[bytes], program_id: str) -> tuple[str, int]
 
 
 def derive_config_pda(program_id: str) -> tuple[str, int]:
-    return find_program_address([b"config-v1"], program_id)
+    return find_program_address([b"config-v2"], program_id)
 
 
 def derive_season_pda(program_id: str, season_id: int) -> tuple[str, int]:
     if season_id < 1 or season_id >= (1 << 64):
         raise ValueError(f"season_id must be in 1..u64::MAX, got {season_id}")
-    return find_program_address([b"season-v1", season_id.to_bytes(8, "little")], program_id)
+    return find_program_address([b"season-v2", season_id.to_bytes(8, "little")], program_id)
+
+
+def derive_startup_pda(program_id: str, startup_id: bytes) -> tuple[str, int]:
+    if len(startup_id) != 32:
+        raise ValueError(f"startup_id must be 32 bytes, got {len(startup_id)}")
+    return find_program_address([b"startup-v2", startup_id], program_id)
+
+
+def derive_player_pda(program_id: str, season_pda: str, wallet: str) -> tuple[str, int]:
+    return find_program_address(
+        [b"player-v2", b58decode_32(season_pda), b58decode_32(wallet)], program_id
+    )
+
+
+def derive_badge_pda(program_id: str, startup_pda: str, wallet: str) -> tuple[str, int]:
+    return find_program_address(
+        [b"badge-v2", b58decode_32(startup_pda), b58decode_32(wallet)], program_id
+    )

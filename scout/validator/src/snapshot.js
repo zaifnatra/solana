@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import { INITIAL_GRANT, U64_MAX, reserveForSupply } from './curve.js';
 
-export const SNAPSHOT_SCHEMA_VERSION = 1;
+export const SNAPSHOT_SCHEMA_VERSION = 2;
+export const U64_MAX = (1n << 64n) - 1n;
+export const I64_MIN = -(1n << 63n);
+export const I64_MAX = (1n << 63n) - 1n;
 
 export function asciiCompare(a, b) {
     return a < b ? -1 : a > b ? 1 : 0;
@@ -45,20 +47,43 @@ function parseU64(value, label) {
     return n;
 }
 
-export function verifyConservation(snapshot, { initialGrant = INITIAL_GRANT } = {}) {
-    const errors = [];
+function parseI64(value, label) {
+    let n;
+    if (typeof value === 'bigint') {
+        n = value;
+    } else if (typeof value === 'number' && Number.isSafeInteger(value)) {
+        n = BigInt(value);
+    } else if (typeof value === 'string' && /^-?(0|[1-9]\d*)$/.test(value)) {
+        n = BigInt(value);
+    } else {
+        throw new Error(`Invalid canonical i64 integer for ${label}: ${String(value)}`);
+    }
+    if (n < I64_MIN || n > I64_MAX) {
+        throw new Error(`i64 out of range for ${label}: ${n.toString()}`);
+    }
+    return n;
+}
 
+function requireBadgeKind(value, label) {
+    if (value !== 'free' && value !== 'bought') {
+        throw new Error(`Invalid badge kind for ${label}: expected "free" or "bought", got ${String(value)}`);
+    }
+    return value;
+}
+
+export function verifyBadgeInvariants(snapshot) {
+    const errors = [];
     if (!snapshot || typeof snapshot !== 'object') {
         return { ok: false, errors: ['Snapshot must be an object'], totals: null };
     }
-
     const pushErr = (msg) => errors.push(msg);
 
+    let seasonIdStr = '';
+    let freeBadgeLimit = 0n;
     let seasonPlayers = 0n;
-    let seasonAvailable = 0n;
-    let seasonReserve = 0n;
-    let feeSink = 0n;
-    let totalGrants = 0n;
+    let seasonFreeBadges = 0n;
+    let seasonExtraBadges = 0n;
+
     try {
         requireNonEmptyString(snapshot.cluster, 'cluster');
         requireNonEmptyString(snapshot.genesisHash, 'genesisHash');
@@ -68,179 +93,182 @@ export function verifyConservation(snapshot, { initialGrant = INITIAL_GRANT } = 
         if (!snapshot.season || typeof snapshot.season !== 'object') {
             throw new Error('Missing required object for season');
         }
-        requireNonEmptyString(snapshot.season.seasonId, 'season.seasonId');
-        parseU64(snapshot.season.seasonId, 'season.seasonId');
+        seasonIdStr = parseU64(snapshot.season.seasonId, 'season.seasonId').toString();
         requireNonEmptyString(snapshot.season.address, 'season.address');
-        requireBoolean(snapshot.season.buysPaused, 'season.buysPaused');
+        freeBadgeLimit = parseU64(snapshot.season.freeBadgeLimit, 'season.freeBadgeLimit');
+        if (freeBadgeLimit !== 2n) {
+            pushErr('season.freeBadgeLimit must be 2');
+        }
+        requireBoolean(snapshot.season.enrollmentPaused, 'season.enrollmentPaused');
+        requireBoolean(snapshot.season.backingPaused, 'season.backingPaused');
+        requireBoolean(snapshot.season.extraBadgesEnabled, 'season.extraBadgesEnabled');
         seasonPlayers = parseU64(snapshot.season.players, 'season.players');
-        seasonAvailable = parseU64(snapshot.season.available, 'season.available');
-        seasonReserve = parseU64(snapshot.season.reserve, 'season.reserve');
-        feeSink = parseU64(snapshot.season.feeSink, 'season.feeSink');
-        totalGrants = parseU64(snapshot.season.totalGrants, 'season.totalGrants');
+        seasonFreeBadges = parseU64(snapshot.season.freeBadges, 'season.freeBadges');
+        seasonExtraBadges = parseU64(snapshot.season.extraBadges, 'season.extraBadges');
     } catch (err) {
         pushErr(err.message);
     }
 
-    if (!Array.isArray(snapshot.markets)) pushErr('Missing required array for markets');
+    if (!Array.isArray(snapshot.startups)) pushErr('Missing required array for startups');
     if (!Array.isArray(snapshot.players)) pushErr('Missing required array for players');
-    if (!Array.isArray(snapshot.positions)) pushErr('Missing required array for positions');
+    if (!Array.isArray(snapshot.badges)) pushErr('Missing required array for badges');
 
-    const markets = Array.isArray(snapshot.markets) ? snapshot.markets : [];
+    const startups = Array.isArray(snapshot.startups) ? snapshot.startups : [];
     const players = Array.isArray(snapshot.players) ? snapshot.players : [];
-    const positions = Array.isArray(snapshot.positions) ? snapshot.positions : [];
+    const badges = Array.isArray(snapshot.badges) ? snapshot.badges : [];
 
-    const marketIds = new Set();
-    const marketAddresses = new Set();
-    for (const m of markets) {
+    const startupMap = new Map();
+    const startupAddresses = new Set();
+    for (const st of startups) {
         try {
-            const id = requireNonEmptyString(m?.startupId, 'market.startupId');
-            const addr = requireNonEmptyString(m?.address, `market(${id}).address`);
-            if (marketIds.has(id)) pushErr(`Duplicate market startupId: ${id}`);
-            if (marketAddresses.has(addr)) pushErr(`Duplicate market address: ${addr}`);
-            marketIds.add(id);
-            marketAddresses.add(addr);
+            const id = requireNonEmptyString(st?.startupId, 'startup.startupId');
+            const addr = requireNonEmptyString(st?.address, `startup(${id}).address`);
+            if (startupMap.has(id)) pushErr(`Duplicate startup startupId: ${id}`);
+            if (startupAddresses.has(addr)) pushErr(`Duplicate startup address: ${addr}`);
+            startupAddresses.add(addr);
+            requireBoolean(st.backingEnabled, `startup(${id}).backingEnabled`);
+            const badgeCount = parseU64(st.badgeCount, `startup(${id}).badgeCount`);
+            const freeBadges = parseU64(st.freeBadges, `startup(${id}).freeBadges`);
+            const extraBadges = parseU64(st.extraBadges, `startup(${id}).extraBadges`);
+            if (freeBadges + extraBadges !== badgeCount) {
+                pushErr(
+                    `Startup ${id} count mismatch: freeBadges(${freeBadges}) + extraBadges(${extraBadges}) !== badgeCount(${badgeCount})`,
+                );
+            }
+            startupMap.set(id, { badgeCount, freeBadges, extraBadges });
         } catch (err) {
             pushErr(err.message);
         }
     }
 
-    const playerSigners = new Set();
+    const playerMap = new Map();
     const playerAddresses = new Set();
-    let totalBalances = 0n;
+    let sumPlayerFree = 0n;
+    let sumPlayerExtra = 0n;
     for (const p of players) {
         try {
             const signer = requireNonEmptyString(p?.signer, 'player.signer');
             const addr = requireNonEmptyString(p?.address, `player(${signer}).address`);
-            if (playerSigners.has(signer)) pushErr(`Duplicate player signer: ${signer}`);
+            if (playerMap.has(signer)) pushErr(`Duplicate player signer: ${signer}`);
             if (playerAddresses.has(addr)) pushErr(`Duplicate player address: ${addr}`);
-            playerSigners.add(signer);
             playerAddresses.add(addr);
-            const bal = parseU64(p.balance, `player(${signer}).balance`);
-            parseU64(p.sequence, `player(${signer}).sequence`);
-            totalBalances += bal;
+            const freeUsed = parseU64(p.freeBadgesUsed, `player(${signer}).freeBadgesUsed`);
+            const extraUsed = parseU64(p.extraBadgesUsed, `player(${signer}).extraBadgesUsed`);
+            if (freeBadgeLimit > 0n && freeUsed > freeBadgeLimit) {
+                pushErr(
+                    `Player ${signer} exceeded freeBadgeLimit: used=${freeUsed} > limit=${freeBadgeLimit}`,
+                );
+            }
+            sumPlayerFree += freeUsed;
+            sumPlayerExtra += extraUsed;
+            playerMap.set(signer, { freeUsed, extraUsed });
         } catch (err) {
             pushErr(err.message);
         }
     }
 
-    const positionKeys = new Set();
-    const positionAddresses = new Set();
-    const positionSumsByMarket = new Map();
-    for (const pos of positions) {
+    const badgeKeys = new Set();
+    const badgeAddresses = new Set();
+    const startupBadgeNumbers = new Map();
+    const startupKindCounts = new Map();
+    const playerSeasonCounts = new Map();
+
+    for (const b of badges) {
         try {
-            const mId = requireNonEmptyString(pos?.market, 'position.market');
-            const pSigner = requireNonEmptyString(pos?.player, 'position.player');
-            const addr = requireNonEmptyString(pos?.address, `position(${mId},${pSigner}).address`);
-            const key = `${mId}\0${pSigner}`;
-            if (positionKeys.has(key)) {
-                pushErr(`Duplicate position key: market=${mId} player=${pSigner}`);
-            }
-            if (positionAddresses.has(addr)) {
-                pushErr(`Duplicate position address: ${addr}`);
-            }
-            positionKeys.add(key);
-            positionAddresses.add(addr);
+            const stId = requireNonEmptyString(b?.startupId, 'badge.startupId');
+            const wallet = requireNonEmptyString(b?.wallet, 'badge.wallet');
+            const addr = requireNonEmptyString(b?.address, `badge(${stId},${wallet}).address`);
+            const key = `${stId}\0${wallet}`;
+            if (badgeKeys.has(key)) pushErr(`Duplicate badge key: startupId=${stId} wallet=${wallet}`);
+            if (badgeAddresses.has(addr)) pushErr(`Duplicate badge address: ${addr}`);
+            badgeKeys.add(key);
+            badgeAddresses.add(addr);
 
-            const qty = parseU64(pos.quantity, `position(${mId},${pSigner}).quantity`);
+            const bSeasonId = parseU64(b.seasonId, `badge(${stId},${wallet}).seasonId`).toString();
+            const number = parseU64(b.number, `badge(${stId},${wallet}).number`);
+            const kind = requireBadgeKind(b.kind, `badge(${stId},${wallet}).kind`);
+            parseI64(b.backedAt, `badge(${stId},${wallet}).backedAt`);
+            parseU64(b.backedSlot, `badge(${stId},${wallet}).backedSlot`);
 
-            if (!marketIds.has(mId)) {
-                pushErr(`Orphan position for unknown market ${mId} (player=${pSigner}, quantity=${qty})`);
+            if (!startupMap.has(stId)) {
+                pushErr(`Orphan badge for unknown startup ${stId} (wallet=${wallet})`);
             }
-            if (!playerSigners.has(pSigner)) {
-                pushErr(`Orphan position for unknown player ${pSigner} (market=${mId}, quantity=${qty})`);
+            if (bSeasonId === seasonIdStr) {
+                if (!playerMap.has(wallet)) {
+                    pushErr(`Orphan badge in season ${seasonIdStr} for unknown player ${wallet}`);
+                } else {
+                    const cur = playerSeasonCounts.get(wallet) ?? { free: 0n, bought: 0n };
+                    if (kind === 'free') cur.free += 1n;
+                    else cur.bought += 1n;
+                    playerSeasonCounts.set(wallet, cur);
+                }
             }
-            positionSumsByMarket.set(mId, (positionSumsByMarket.get(mId) ?? 0n) + qty);
+
+            if (!startupBadgeNumbers.has(stId)) startupBadgeNumbers.set(stId, []);
+            startupBadgeNumbers.get(stId).push(number);
+
+            const stCur = startupKindCounts.get(stId) ?? { free: 0n, bought: 0n };
+            if (kind === 'free') stCur.free += 1n;
+            else stCur.bought += 1n;
+            startupKindCounts.set(stId, stCur);
         } catch (err) {
             pushErr(err.message);
         }
     }
 
-    let totalReserves = 0n;
-    let totalMarketFees = 0n;
-    for (const m of markets) {
-        try {
-            const id = requireNonEmptyString(m?.startupId, 'market.startupId');
-            const supply = parseU64(m.supply, `market(${id}).supply`);
-            const reserve = parseU64(m.reserve, `market(${id}).reserve`);
-            const marketFees = parseU64(m.fees, `market(${id}).fees`);
-            if (m.maxSupply !== undefined) {
-                parseU64(m.maxSupply, `market(${id}).maxSupply`);
+    for (const [stId, st] of startupMap.entries()) {
+        const nums = (startupBadgeNumbers.get(stId) ?? []).slice().sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        const counts = startupKindCounts.get(stId) ?? { free: 0n, bought: 0n };
+        if (BigInt(nums.length) !== st.badgeCount) {
+            pushErr(`Startup ${stId} badgeCount=${st.badgeCount} !== badges.length=${nums.length}`);
+        }
+        if (counts.free !== st.freeBadges) {
+            pushErr(`Startup ${stId} freeBadges=${st.freeBadges} !== counted=${counts.free}`);
+        }
+        if (counts.bought !== st.extraBadges) {
+            pushErr(`Startup ${stId} extraBadges=${st.extraBadges} !== counted=${counts.bought}`);
+        }
+        for (let i = 0; i < nums.length; i++) {
+            const expected = BigInt(i + 1);
+            if (nums[i] !== expected) {
+                pushErr(`Startup ${stId} badge numbering gap/duplicate: expected ${expected}, got ${nums[i]}`);
+                break;
             }
-            if (m.active !== undefined) {
-                requireBoolean(m.active, `market(${id}).active`);
-            }
+        }
+    }
 
-            const expectedReserve = reserveForSupply(supply);
-            if (expectedReserve === null || reserve !== expectedReserve) {
-                pushErr(
-                    `Market ${id} reserve mismatch: on-chain=${reserve}, expected=${expectedReserve} for supply=${supply}`,
-                );
-            }
-
-            const summedPositions = positionSumsByMarket.get(id) ?? 0n;
-            if (supply !== summedPositions) {
-                pushErr(
-                    `Market ${id} supply mismatch: market.supply=${supply}, sum(positions)=${summedPositions}`,
-                );
-            }
-            totalReserves += reserve;
-            totalMarketFees += marketFees;
-        } catch (err) {
-            pushErr(err.message);
+    for (const [signer, p] of playerMap.entries()) {
+        const counted = playerSeasonCounts.get(signer) ?? { free: 0n, bought: 0n };
+        if (p.freeUsed !== counted.free) {
+            pushErr(`Player ${signer} freeBadgesUsed=${p.freeUsed} !== counted=${counted.free}`);
+        }
+        if (p.extraUsed !== counted.bought) {
+            pushErr(`Player ${signer} extraBadgesUsed=${p.extraUsed} !== counted=${counted.bought}`);
         }
     }
 
     if (seasonPlayers !== BigInt(players.length)) {
-        pushErr(
-            `Season players count mismatch: season.players=${seasonPlayers} !== players.length=${players.length}`,
-        );
+        pushErr(`Season players mismatch: season.players=${seasonPlayers} !== players.length=${players.length}`);
+    }
+    if (seasonFreeBadges !== sumPlayerFree) {
+        pushErr(`Season freeBadges mismatch: season.freeBadges=${seasonFreeBadges} !== sum(player.freeBadgesUsed)=${sumPlayerFree}`);
+    }
+    if (seasonExtraBadges !== sumPlayerExtra) {
+        pushErr(`Season extraBadges mismatch: season.extraBadges=${seasonExtraBadges} !== sum(player.extraBadgesUsed)=${sumPlayerExtra}`);
     }
 
-    if (seasonAvailable !== totalBalances) {
-        pushErr(
-            `Season available mismatch: season.available=${seasonAvailable} !== sum(player.balance)=${totalBalances}`,
-        );
-    }
-
-    if (seasonReserve !== totalReserves) {
-        pushErr(
-            `Season reserve mismatch: season.reserve=${seasonReserve} !== sum(market.reserve)=${totalReserves}`,
-        );
-    }
-
-    if (totalMarketFees !== feeSink) {
-        pushErr(
-            `Fee sink mismatch: sum(market.fees)=${totalMarketFees} !== season.feeSink=${feeSink}`,
-        );
-    }
-
-    const expectedTotalGrants = BigInt(players.length) * parseU64(initialGrant, 'initialGrant');
-    if (totalGrants !== expectedTotalGrants) {
-        pushErr(
-            `Total grants mismatch: season.totalGrants=${totalGrants}, players(${players.length})*grant=${expectedTotalGrants}`,
-        );
-    }
-
-    const accounted = totalBalances + totalReserves + feeSink;
-    if (accounted !== totalGrants) {
-        pushErr(
-            `Season conservation violation: balances(${totalBalances}) + reserves(${totalReserves}) + feeSink(${feeSink}) = ${accounted} !== totalGrants(${totalGrants})`,
-        );
-    }
+    const totalStartupBadges = Array.from(startupMap.values()).reduce((acc, s) => acc + s.badgeCount, 0n);
 
     return {
         ok: errors.length === 0,
         errors,
         totals: {
             players: players.length,
-            markets: markets.length,
-            positions: positions.length,
-            totalBalances: totalBalances.toString(),
-            totalReserves: totalReserves.toString(),
-            totalMarketFees: totalMarketFees.toString(),
-            feeSink: feeSink.toString(),
-            totalGrants: totalGrants.toString(),
-            accounted: accounted.toString(),
+            startups: startups.length,
+            badges: badges.length,
+            seasonFreeBadges: seasonFreeBadges.toString(),
+            seasonExtraBadges: seasonExtraBadges.toString(),
+            totalStartupBadges: totalStartupBadges.toString(),
         },
     };
 }
@@ -261,35 +289,30 @@ function buildCanonicalBody(raw) {
     const season = {
         seasonId: parseU64(raw.season.seasonId, 'season.seasonId').toString(),
         address: requireNonEmptyString(raw.season.address, 'season.address'),
-        buysPaused: requireBoolean(raw.season.buysPaused, 'season.buysPaused'),
+        freeBadgeLimit: parseU64(raw.season.freeBadgeLimit, 'season.freeBadgeLimit').toString(),
+        enrollmentPaused: requireBoolean(raw.season.enrollmentPaused, 'season.enrollmentPaused'),
+        backingPaused: requireBoolean(raw.season.backingPaused, 'season.backingPaused'),
+        extraBadgesEnabled: requireBoolean(raw.season.extraBadgesEnabled, 'season.extraBadgesEnabled'),
         players: parseU64(raw.season.players, 'season.players').toString(),
-        available: parseU64(raw.season.available, 'season.available').toString(),
-        reserve: parseU64(raw.season.reserve, 'season.reserve').toString(),
-        feeSink: parseU64(raw.season.feeSink, 'season.feeSink').toString(),
-        totalGrants: parseU64(raw.season.totalGrants, 'season.totalGrants').toString(),
+        freeBadges: parseU64(raw.season.freeBadges, 'season.freeBadges').toString(),
+        extraBadges: parseU64(raw.season.extraBadges, 'season.extraBadges').toString(),
     };
 
-    if (!Array.isArray(raw.markets)) throw new Error('Missing required array for markets');
+    if (!Array.isArray(raw.startups)) throw new Error('Missing required array for startups');
     if (!Array.isArray(raw.players)) throw new Error('Missing required array for players');
-    if (!Array.isArray(raw.positions)) throw new Error('Missing required array for positions');
+    if (!Array.isArray(raw.badges)) throw new Error('Missing required array for badges');
 
-    const markets = raw.markets
-        .map((m) => {
-            const startupId = requireNonEmptyString(m?.startupId, 'market.startupId');
-            const entry = {
+    const startups = raw.startups
+        .map((st) => {
+            const startupId = requireNonEmptyString(st?.startupId, 'startup.startupId');
+            return {
                 startupId,
-                address: requireNonEmptyString(m?.address, `market(${startupId}).address`),
-                supply: parseU64(m?.supply, `market(${startupId}).supply`).toString(),
-                reserve: parseU64(m?.reserve, `market(${startupId}).reserve`).toString(),
-                fees: parseU64(m?.fees, `market(${startupId}).fees`).toString(),
+                address: requireNonEmptyString(st?.address, `startup(${startupId}).address`),
+                backingEnabled: requireBoolean(st?.backingEnabled, `startup(${startupId}).backingEnabled`),
+                badgeCount: parseU64(st?.badgeCount, `startup(${startupId}).badgeCount`).toString(),
+                freeBadges: parseU64(st?.freeBadges, `startup(${startupId}).freeBadges`).toString(),
+                extraBadges: parseU64(st?.extraBadges, `startup(${startupId}).extraBadges`).toString(),
             };
-            if (m.maxSupply !== undefined) {
-                entry.maxSupply = parseU64(m.maxSupply, `market(${startupId}).maxSupply`).toString();
-            }
-            if (m.active !== undefined) {
-                entry.active = requireBoolean(m.active, `market(${startupId}).active`);
-            }
-            return entry;
         })
         .sort((a, b) => asciiCompare(a.startupId, b.startupId));
 
@@ -299,24 +322,28 @@ function buildCanonicalBody(raw) {
             return {
                 signer,
                 address: requireNonEmptyString(p?.address, `player(${signer}).address`),
-                balance: parseU64(p?.balance, `player(${signer}).balance`).toString(),
-                sequence: parseU64(p?.sequence, `player(${signer}).sequence`).toString(),
+                freeBadgesUsed: parseU64(p?.freeBadgesUsed, `player(${signer}).freeBadgesUsed`).toString(),
+                extraBadgesUsed: parseU64(p?.extraBadgesUsed, `player(${signer}).extraBadgesUsed`).toString(),
             };
         })
         .sort((a, b) => asciiCompare(a.signer, b.signer));
 
-    const positions = raw.positions
-        .map((pos) => {
-            const market = requireNonEmptyString(pos?.market, 'position.market');
-            const player = requireNonEmptyString(pos?.player, 'position.player');
+    const badges = raw.badges
+        .map((b) => {
+            const startupId = requireNonEmptyString(b?.startupId, 'badge.startupId');
+            const wallet = requireNonEmptyString(b?.wallet, 'badge.wallet');
             return {
-                market,
-                player,
-                address: requireNonEmptyString(pos?.address, `position(${market},${player}).address`),
-                quantity: parseU64(pos?.quantity, `position(${market},${player}).quantity`).toString(),
+                startupId,
+                wallet,
+                address: requireNonEmptyString(b?.address, `badge(${startupId},${wallet}).address`),
+                seasonId: parseU64(b?.seasonId, `badge(${startupId},${wallet}).seasonId`).toString(),
+                number: parseU64(b?.number, `badge(${startupId},${wallet}).number`).toString(),
+                kind: requireBadgeKind(b?.kind, `badge(${startupId},${wallet}).kind`),
+                backedAt: parseI64(b?.backedAt, `badge(${startupId},${wallet}).backedAt`).toString(),
+                backedSlot: parseU64(b?.backedSlot, `badge(${startupId},${wallet}).backedSlot`).toString(),
             };
         })
-        .sort((a, b) => asciiCompare(a.market, b.market) || asciiCompare(a.player, b.player));
+        .sort((a, b) => asciiCompare(a.startupId, b.startupId) || asciiCompare(a.wallet, b.wallet));
 
     return {
         schemaVersion: SNAPSHOT_SCHEMA_VERSION,
@@ -326,26 +353,26 @@ function buildCanonicalBody(raw) {
         programId,
         idlSha256,
         season,
-        markets,
+        startups,
         players,
-        positions,
+        badges,
     };
 }
 
-export function canonicalizeSnapshot(raw, options = {}) {
+export function canonicalizeSnapshot(raw) {
     const body = buildCanonicalBody(raw);
-    const conservation = verifyConservation(body, options);
+    const invariants = verifyBadgeInvariants(body);
     const canonicalJson = JSON.stringify(body);
     const snapshotSha256 = createHash('sha256').update(canonicalJson).digest('hex');
 
     return {
         ...body,
-        conservation,
+        invariants,
         snapshotSha256,
     };
 }
 
-export function validateSnapshot(snapshot, options = {}) {
+export function validateSnapshot(snapshot) {
     const errors = [];
     if (!snapshot || typeof snapshot !== 'object') {
         return { ok: false, errors: ['Snapshot must be a JSON object'] };
@@ -361,14 +388,14 @@ export function validateSnapshot(snapshot, options = {}) {
 
     let recomputed;
     try {
-        recomputed = canonicalizeSnapshot(snapshot, options);
+        recomputed = canonicalizeSnapshot(snapshot);
     } catch (err) {
         errors.push(err.message);
         return { ok: false, errors };
     }
 
-    if (!recomputed.conservation.ok) {
-        errors.push(...recomputed.conservation.errors);
+    if (!recomputed.invariants.ok) {
+        errors.push(...recomputed.invariants.errors);
     }
 
     if (snapshot.snapshotSha256 !== recomputed.snapshotSha256) {
@@ -381,6 +408,6 @@ export function validateSnapshot(snapshot, options = {}) {
         ok: errors.length === 0,
         errors,
         snapshotSha256: recomputed.snapshotSha256,
-        totals: recomputed.conservation.totals,
+        totals: recomputed.invariants.totals,
     };
 }

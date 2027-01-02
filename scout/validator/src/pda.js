@@ -27,37 +27,37 @@ export function opaqueId32(input) {
 }
 
 export function configPda(programId) {
-    return PublicKey.findProgramAddressSync([Buffer.from('config-v1')], programId)[0];
+    return PublicKey.findProgramAddressSync([Buffer.from('config-v2')], programId)[0];
 }
 
 export function seasonPda(programId, seasonId) {
-    return PublicKey.findProgramAddressSync([Buffer.from('season-v1'), u64Le(seasonId)], programId)[0];
+    return PublicKey.findProgramAddressSync([Buffer.from('season-v2'), u64Le(seasonId)], programId)[0];
 }
 
-export function marketPda(programId, seasonPk, startupId) {
+export function startupPda(programId, startupId) {
     return PublicKey.findProgramAddressSync(
-        [Buffer.from('market-v1'), seasonPk.toBuffer(), opaqueId32(startupId)],
+        [Buffer.from('startup-v2'), opaqueId32(startupId)],
         programId,
     )[0];
 }
 
 export function playerPda(programId, seasonPk, walletPk) {
     return PublicKey.findProgramAddressSync(
-        [Buffer.from('player-v1'), seasonPk.toBuffer(), walletPk.toBuffer()],
+        [Buffer.from('player-v2'), seasonPk.toBuffer(), walletPk.toBuffer()],
         programId,
     )[0];
 }
 
 export function enrollmentPda(programId, seasonPk, enrollmentId) {
     return PublicKey.findProgramAddressSync(
-        [Buffer.from('enrollment-v1'), seasonPk.toBuffer(), opaqueId32(enrollmentId)],
+        [Buffer.from('enrollment-v2'), seasonPk.toBuffer(), opaqueId32(enrollmentId)],
         programId,
     )[0];
 }
 
-export function positionPda(programId, marketPk, playerPk) {
+export function badgePda(programId, startupPk, walletPk) {
     return PublicKey.findProgramAddressSync(
-        [Buffer.from('position-v1'), marketPk.toBuffer(), playerPk.toBuffer()],
+        [Buffer.from('badge-v2'), startupPk.toBuffer(), walletPk.toBuffer()],
         programId,
     )[0];
 }

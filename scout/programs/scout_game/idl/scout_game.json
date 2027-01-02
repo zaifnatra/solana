@@ -1,10 +1,10 @@
 {
-  "address": "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU",
+  "address": "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v",
   "metadata": {
     "name": "scout_game",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "spec": "0.1.0",
-    "description": "Free startup discovery game with virtual, nontransferable credits"
+    "description": "Non-transferable supporter badge program on Solana"
   },
   "instructions": [
     {
@@ -43,7 +43,7 @@
                   103,
                   45,
                   118,
-                  49
+                  50
                 ]
               }
             ]
@@ -53,22 +53,26 @@
       "args": []
     },
     {
-      "name": "buy",
+      "name": "back",
+      "docs": [
+        "Mints one free badge for the enrolled wallet on an open startup.",
+        "Date, slot, sequential number and kind are set exclusively by the program."
+      ],
       "discriminator": [
-        102,
-        6,
-        61,
-        18,
         1,
-        218,
-        235,
-        234
+        144,
+        109,
+        177,
+        110,
+        131,
+        124,
+        0
       ],
       "accounts": [
         {
           "name": "payer",
           "docs": [
-            "Pays rent for a first position and holds no other power."
+            "Pays rent for the new badge and holds no other power."
           ],
           "writable": true,
           "signer": true
@@ -96,7 +100,7 @@
                   110,
                   45,
                   118,
-                  49
+                  50
                 ]
               },
               {
@@ -107,37 +111,33 @@
             ]
           },
           "relations": [
-            "market",
             "player"
           ]
         },
         {
-          "name": "market",
+          "name": "startup",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
+                  115,
+                  116,
                   97,
                   114,
-                  107,
-                  101,
                   116,
+                  117,
+                  112,
                   45,
                   118,
-                  49
+                  50
                 ]
               },
               {
                 "kind": "account",
-                "path": "season"
-              },
-              {
-                "kind": "account",
-                "path": "market.startup_id",
-                "account": "Market"
+                "path": "startup.startup_id",
+                "account": "Startup"
               }
             ]
           }
@@ -158,7 +158,7 @@
                   114,
                   45,
                   118,
-                  49
+                  50
                 ]
               },
               {
@@ -173,33 +173,30 @@
           }
         },
         {
-          "name": "position",
+          "name": "badge",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  112,
-                  111,
-                  115,
-                  105,
-                  116,
-                  105,
-                  111,
-                  110,
+                  98,
+                  97,
+                  100,
+                  103,
+                  101,
                   45,
                   118,
-                  49
+                  50
                 ]
               },
               {
                 "kind": "account",
-                "path": "market"
+                "path": "startup"
               },
               {
                 "kind": "account",
-                "path": "player"
+                "path": "wallet"
               }
             ]
           }
@@ -209,29 +206,197 @@
           "address": "11111111111111111111111111111111"
         }
       ],
-      "args": [
+      "args": []
+    },
+    {
+      "name": "back_extra",
+      "docs": [
+        "Mints one bought (extra) badge after the player's free badges for the season",
+        "are used. Requires `season.extra_badges_enabled` and `extra_approver`'s signature."
+      ],
+      "discriminator": [
+        5,
+        242,
+        11,
+        243,
+        48,
+        140,
+        146,
+        137
+      ],
+      "accounts": [
         {
-          "name": "amount",
-          "type": "u64"
+          "name": "payer",
+          "docs": [
+            "Pays rent for the new badge and holds no other power."
+          ],
+          "writable": true,
+          "signer": true
         },
         {
-          "name": "max_debit",
-          "type": "u64"
+          "name": "wallet",
+          "signer": true,
+          "relations": [
+            "player"
+          ]
         },
         {
-          "name": "expires_at",
-          "type": "i64"
+          "name": "extra_approver",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
         },
         {
-          "name": "sequence",
-          "type": "u64"
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103,
+                  45,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  45,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.season_id",
+                "account": "Season"
+              }
+            ]
+          },
+          "relations": [
+            "player"
+          ]
+        },
+        {
+          "name": "startup",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  114,
+                  116,
+                  117,
+                  112,
+                  45,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "startup.startup_id",
+                "account": "Startup"
+              }
+            ]
+          }
+        },
+        {
+          "name": "player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  121,
+                  101,
+                  114,
+                  45,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season"
+              },
+              {
+                "kind": "account",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "badge",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  100,
+                  103,
+                  101,
+                  45,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "startup"
+              },
+              {
+                "kind": "account",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
-      ]
+      ],
+      "args": []
     },
     {
       "name": "create_season",
       "docs": [
-        "The window is final: it cannot be changed after creation."
+        "Creates a season. Its dates and `free_badge_limit` are final; extra badges",
+        "start switched off."
       ],
       "discriminator": [
         38,
@@ -274,7 +439,7 @@
                   103,
                   45,
                   118,
-                  49
+                  50
                 ]
               }
             ]
@@ -296,7 +461,7 @@
                   110,
                   45,
                   118,
-                  49
+                  50
                 ]
               },
               {
@@ -323,14 +488,18 @@
         {
           "name": "ends_at",
           "type": "i64"
+        },
+        {
+          "name": "free_badge_limit",
+          "type": "u64"
         }
       ]
     },
     {
       "name": "enroll",
       "docs": [
-        "Creates the player and its one grant. Both the wallet and the authorization",
-        "can be used once per season: each names an account that is never closed."
+        "Enrolls a player wallet in a season. Both the wallet and the enrollment ID",
+        "can be used once per season: each creates an account that is never closed."
       ],
       "discriminator": [
         58,
@@ -377,7 +546,7 @@
                   103,
                   45,
                   118,
-                  49
+                  50
                 ]
               }
             ]
@@ -399,7 +568,7 @@
                   110,
                   45,
                   118,
-                  49
+                  50
                 ]
               },
               {
@@ -426,7 +595,7 @@
                   114,
                   45,
                   118,
-                  49
+                  50
                 ]
               },
               {
@@ -460,7 +629,7 @@
                   116,
                   45,
                   118,
-                  49
+                  50
                 ]
               },
               {
@@ -532,7 +701,7 @@
                   103,
                   45,
                   118,
-                  49
+                  50
                 ]
               }
             ]
@@ -540,7 +709,7 @@
         },
         {
           "name": "program",
-          "address": "HSup5GSJHCYXYDNjhNKVzLUmmSLwtpp4vn8k7rtsibQU"
+          "address": "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v"
         },
         {
           "name": "program_data"
@@ -570,6 +739,10 @@
         },
         {
           "name": "enroller",
+          "type": "pubkey"
+        },
+        {
+          "name": "extra_approver",
           "type": "pubkey"
         }
       ]
@@ -613,7 +786,7 @@
                   103,
                   45,
                   118,
-                  49
+                  50
                 ]
               }
             ]
@@ -628,19 +801,20 @@
       ]
     },
     {
-      "name": "register_market",
+      "name": "register_startup",
       "docs": [
-        "Creates a market that is closed to buying until `set_market` opens it."
+        "Registers a startup once across all seasons, closed to backing until",
+        "`set_startup` opens it."
       ],
       "discriminator": [
-        24,
-        163,
-        183,
-        185,
-        145,
-        243,
-        36,
-        146
+        168,
+        61,
+        175,
+        229,
+        144,
+        181,
+        41,
+        133
       ],
       "accounts": [
         {
@@ -673,14 +847,14 @@
                   103,
                   45,
                   118,
-                  49
+                  50
                 ]
               }
             ]
           }
         },
         {
-          "name": "season",
+          "name": "startup",
           "writable": true,
           "pda": {
             "seeds": [
@@ -688,46 +862,16 @@
                 "kind": "const",
                 "value": [
                   115,
-                  101,
-                  97,
-                  115,
-                  111,
-                  110,
-                  45,
-                  118,
-                  49
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "season.season_id",
-                "account": "Season"
-              }
-            ]
-          }
-        },
-        {
-          "name": "market",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
+                  116,
                   97,
                   114,
-                  107,
-                  101,
                   116,
+                  117,
+                  112,
                   45,
                   118,
-                  49
+                  50
                 ]
-              },
-              {
-                "kind": "account",
-                "path": "season"
               },
               {
                 "kind": "arg",
@@ -750,299 +894,6 @@
               32
             ]
           }
-        },
-        {
-          "name": "max_supply",
-          "type": "u64"
-        }
-      ]
-    },
-    {
-      "name": "sell",
-      "docs": [
-        "Needs only the player's signature. No pause, cap or season end can block it."
-      ],
-      "discriminator": [
-        51,
-        230,
-        133,
-        164,
-        1,
-        127,
-        131,
-        173
-      ],
-      "accounts": [
-        {
-          "name": "wallet",
-          "signer": true,
-          "relations": [
-            "player"
-          ]
-        },
-        {
-          "name": "season",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  115,
-                  101,
-                  97,
-                  115,
-                  111,
-                  110,
-                  45,
-                  118,
-                  49
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "season.season_id",
-                "account": "Season"
-              }
-            ]
-          },
-          "relations": [
-            "market",
-            "player"
-          ]
-        },
-        {
-          "name": "market",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116,
-                  45,
-                  118,
-                  49
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "season"
-              },
-              {
-                "kind": "account",
-                "path": "market.startup_id",
-                "account": "Market"
-              }
-            ]
-          },
-          "relations": [
-            "position"
-          ]
-        },
-        {
-          "name": "player",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  108,
-                  97,
-                  121,
-                  101,
-                  114,
-                  45,
-                  118,
-                  49
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "season"
-              },
-              {
-                "kind": "account",
-                "path": "wallet"
-              }
-            ]
-          },
-          "relations": [
-            "position"
-          ]
-        },
-        {
-          "name": "position",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  115,
-                  105,
-                  116,
-                  105,
-                  111,
-                  110,
-                  45,
-                  118,
-                  49
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "market"
-              },
-              {
-                "kind": "account",
-                "path": "player"
-              }
-            ]
-          }
-        }
-      ],
-      "args": [
-        {
-          "name": "amount",
-          "type": "u64"
-        },
-        {
-          "name": "min_receipt",
-          "type": "u64"
-        },
-        {
-          "name": "expires_at",
-          "type": "i64"
-        },
-        {
-          "name": "sequence",
-          "type": "u64"
-        }
-      ]
-    },
-    {
-      "name": "set_market",
-      "docs": [
-        "A cap below the current supply only stops new buys."
-      ],
-      "discriminator": [
-        24,
-        133,
-        119,
-        187,
-        28,
-        115,
-        163,
-        81
-      ],
-      "accounts": [
-        {
-          "name": "approver",
-          "signer": true,
-          "relations": [
-            "config"
-          ]
-        },
-        {
-          "name": "config",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103,
-                  45,
-                  118,
-                  49
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "season",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  115,
-                  101,
-                  97,
-                  115,
-                  111,
-                  110,
-                  45,
-                  118,
-                  49
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "season.season_id",
-                "account": "Season"
-              }
-            ]
-          },
-          "relations": [
-            "market"
-          ]
-        },
-        {
-          "name": "market",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116,
-                  45,
-                  118,
-                  49
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "season"
-              },
-              {
-                "kind": "account",
-                "path": "market.startup_id",
-                "account": "Market"
-              }
-            ]
-          }
-        }
-      ],
-      "args": [
-        {
-          "name": "buys_enabled",
-          "type": "bool"
-        },
-        {
-          "name": "max_supply",
-          "type": "u64"
         }
       ]
     },
@@ -1082,7 +933,7 @@
                   103,
                   45,
                   118,
-                  49
+                  50
                 ]
               }
             ]
@@ -1097,13 +948,96 @@
         {
           "name": "enroller",
           "type": "pubkey"
+        },
+        {
+          "name": "extra_approver",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_season_extra_badges",
+      "docs": [
+        "Switches extra badges on or off for this season."
+      ],
+      "discriminator": [
+        34,
+        204,
+        7,
+        84,
+        69,
+        66,
+        144,
+        193
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103,
+                  45,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  45,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.season_id",
+                "account": "Season"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "extra_badges_enabled",
+          "type": "bool"
         }
       ]
     },
     {
       "name": "set_season_pauses",
       "docs": [
-        "Pauses or resumes enrolling and buying. Selling cannot be paused."
+        "Pauses or resumes enrolling and backing. Existing badges never change."
       ],
       "discriminator": [
         244,
@@ -1138,7 +1072,7 @@
                   103,
                   45,
                   118,
-                  49
+                  50
                 ]
               }
             ]
@@ -1160,7 +1094,7 @@
                   110,
                   45,
                   118,
-                  49
+                  50
                 ]
               },
               {
@@ -1178,13 +1112,106 @@
           "type": "bool"
         },
         {
-          "name": "buys_paused",
+          "name": "backing_paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_startup",
+      "docs": [
+        "Opens or closes a startup for new badges. Existing badges never change."
+      ],
+      "discriminator": [
+        20,
+        2,
+        136,
+        231,
+        1,
+        198,
+        128,
+        180
+      ],
+      "accounts": [
+        {
+          "name": "approver",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103,
+                  45,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "startup",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  114,
+                  116,
+                  117,
+                  112,
+                  45,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "startup.startup_id",
+                "account": "Startup"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "backing_enabled",
           "type": "bool"
         }
       ]
     }
   ],
   "accounts": [
+    {
+      "name": "Badge",
+      "discriminator": [
+        40,
+        127,
+        162,
+        181,
+        177,
+        154,
+        1,
+        48
+      ]
+    },
     {
       "name": "Config",
       "discriminator": [
@@ -1212,19 +1239,6 @@
       ]
     },
     {
-      "name": "Market",
-      "discriminator": [
-        219,
-        190,
-        213,
-        55,
-        0,
-        227,
-        198,
-        154
-      ]
-    },
-    {
       "name": "Player",
       "discriminator": [
         205,
@@ -1235,19 +1249,6 @@
         155,
         206,
         218
-      ]
-    },
-    {
-      "name": "Position",
-      "discriminator": [
-        170,
-        188,
-        143,
-        228,
-        122,
-        64,
-        247,
-        208
       ]
     },
     {
@@ -1262,9 +1263,35 @@
         248,
         47
       ]
+    },
+    {
+      "name": "Startup",
+      "discriminator": [
+        99,
+        107,
+        22,
+        203,
+        78,
+        40,
+        25,
+        207
+      ]
     }
   ],
   "events": [
+    {
+      "name": "BadgeMinted",
+      "discriminator": [
+        53,
+        227,
+        68,
+        72,
+        115,
+        78,
+        25,
+        14
+      ]
+    },
     {
       "name": "ConfigChanged",
       "discriminator": [
@@ -1276,19 +1303,6 @@
         77,
         78,
         192
-      ]
-    },
-    {
-      "name": "MarketChanged",
-      "discriminator": [
-        235,
-        2,
-        242,
-        195,
-        85,
-        32,
-        71,
-        249
       ]
     },
     {
@@ -1318,16 +1332,16 @@
       ]
     },
     {
-      "name": "TradeExecuted",
+      "name": "StartupChanged",
       "discriminator": [
-        41,
-        110,
-        64,
-        129,
-        60,
-        79,
-        179,
-        80
+        117,
+        63,
+        251,
+        187,
+        231,
+        111,
+        36,
+        117
       ]
     }
   ],
@@ -1339,105 +1353,217 @@
     },
     {
       "code": 6001,
-      "name": "InvalidQuantity",
-      "msg": "Order quantity is zero or above the limit for one buy."
+      "name": "InvalidCluster",
+      "msg": "The genesis hash must be set and must not be mainnet's."
     },
     {
       "code": 6002,
-      "name": "OrderExpired",
-      "msg": "Order expired; request a fresh quote."
+      "name": "InvalidRoles",
+      "msg": "Admin, approver, enroller and extra-badge approver must be four different nonzero keys."
     },
     {
       "code": 6003,
-      "name": "InvalidExpiry",
-      "msg": "Order expiry must be within 60 seconds of the chain clock."
-    },
-    {
-      "code": 6004,
-      "name": "StaleSequence",
-      "msg": "Order sequence is not the player's next sequence."
-    },
-    {
-      "code": 6005,
-      "name": "SupplyLimitExceeded",
-      "msg": "Buy would exceed the market supply cap."
-    },
-    {
-      "code": 6006,
-      "name": "PriceLimitExceeded",
-      "msg": "Execution price exceeds the signed fee-inclusive limit."
-    },
-    {
-      "code": 6007,
-      "name": "InsufficientCredits",
-      "msg": "Not enough available credits."
-    },
-    {
-      "code": 6008,
-      "name": "InsufficientUnits",
-      "msg": "Not enough units in this position."
-    },
-    {
-      "code": 6009,
-      "name": "BuysPaused",
-      "msg": "Buying is paused. Selling stays open."
-    },
-    {
-      "code": 6010,
-      "name": "MarketNotOpen",
-      "msg": "This market is not open for buying."
-    },
-    {
-      "code": 6011,
-      "name": "EnrollmentPaused",
-      "msg": "Enrollment is paused."
-    },
-    {
-      "code": 6012,
-      "name": "SeasonNotActive",
-      "msg": "The season has not started or has ended. Selling stays open."
-    },
-    {
-      "code": 6013,
-      "name": "InvalidSeason",
-      "msg": "A season needs a nonzero ID and must end after it starts and after now."
-    },
-    {
-      "code": 6014,
-      "name": "InvalidIdentifier",
-      "msg": "The identifier must not be all zeros."
-    },
-    {
-      "code": 6015,
-      "name": "InvalidRoles",
-      "msg": "Admin, approver and enroller must be three different nonzero keys."
-    },
-    {
-      "code": 6016,
       "name": "Unauthorized",
       "msg": "This key may not perform the action."
     },
     {
-      "code": 6017,
+      "code": 6004,
       "name": "AccountMismatch",
       "msg": "Accounts do not belong together."
     },
     {
-      "code": 6018,
-      "name": "InvariantViolated",
-      "msg": "Season or market totals no longer balance."
+      "code": 6005,
+      "name": "InvalidIdentifier",
+      "msg": "The identifier must not be all zeros."
     },
     {
-      "code": 6019,
-      "name": "InvalidCluster",
-      "msg": "The genesis hash must be set and must not be mainnet's."
+      "code": 6006,
+      "name": "InvalidSeason",
+      "msg": "A season needs a nonzero ID, exactly two free badges, and must end after it starts and after now."
+    },
+    {
+      "code": 6007,
+      "name": "SeasonNotActive",
+      "msg": "The season has not started or has ended."
+    },
+    {
+      "code": 6008,
+      "name": "EnrollmentPaused",
+      "msg": "Enrollment is paused for this season."
+    },
+    {
+      "code": 6009,
+      "name": "BackingPaused",
+      "msg": "Backing is paused for this season."
+    },
+    {
+      "code": 6010,
+      "name": "StartupNotOpen",
+      "msg": "This startup is not open for backing."
+    },
+    {
+      "code": 6011,
+      "name": "FreeBadgeLimitReached",
+      "msg": "All free badges for this season have been used."
+    },
+    {
+      "code": 6012,
+      "name": "ExtraBadgesDisabled",
+      "msg": "Extra badges are not enabled for this season."
+    },
+    {
+      "code": 6013,
+      "name": "FreeBadgesRemaining",
+      "msg": "Use all free badges for this season before using an extra badge."
+    },
+    {
+      "code": 6014,
+      "name": "InvariantViolated",
+      "msg": "Startup or season badge totals no longer balance."
     }
   ],
   "types": [
     {
+      "name": "Badge",
+      "docs": [
+        "Permanent, non-transferable record that a wallet backed a startup.",
+        "Seeded by `(startup, wallet)`, so a wallet can back a startup at most once across all seasons."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "startup",
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "season_id",
+            "type": "u64"
+          },
+          {
+            "name": "number",
+            "docs": [
+              "1-indexed sequential number assigned by the program (`1..=startup.badge_count`)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "BadgeKind"
+              }
+            }
+          },
+          {
+            "name": "backed_at",
+            "type": "i64"
+          },
+          {
+            "name": "backed_slot",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BadgeKind",
+      "docs": [
+        "Whether a badge used a free season allowance or an approved extra badge."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Free"
+          },
+          {
+            "name": "Bought"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BadgeMinted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "season",
+            "type": "pubkey"
+          },
+          {
+            "name": "season_id",
+            "type": "u64"
+          },
+          {
+            "name": "startup",
+            "type": "pubkey"
+          },
+          {
+            "name": "startup_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "badge",
+            "type": "pubkey"
+          },
+          {
+            "name": "number",
+            "type": "u64"
+          },
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "BadgeKind"
+              }
+            }
+          },
+          {
+            "name": "free_badges_used",
+            "type": "u64"
+          },
+          {
+            "name": "extra_badges_used",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "Config",
       "docs": [
-        "Roles for the whole deployment. No role can move credits or units."
+        "Roles for the whole deployment. No role can edit, transfer or delete a badge."
       ],
       "type": {
         "kind": "struct",
@@ -1457,7 +1583,7 @@
           {
             "name": "admin",
             "docs": [
-              "Creates and pauses seasons and assigns the other two roles."
+              "Creates seasons, controls season switches and assigns the other roles."
             ],
             "type": "pubkey"
           },
@@ -1468,14 +1594,21 @@
           {
             "name": "approver",
             "docs": [
-              "Registers startups and opens or closes buying in their markets."
+              "Registers startups and opens or closes them for backing."
             ],
             "type": "pubkey"
           },
           {
             "name": "enroller",
             "docs": [
-              "Co-signs each enrollment, so one player identity gets one grant."
+              "Co-signs each enrollment so one identity gets one season allowance."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "extra_approver",
+            "docs": [
+              "Co-signs each extra badge when extra badges are enabled for a season."
             ],
             "type": "pubkey"
           },
@@ -1515,6 +1648,10 @@
           {
             "name": "enroller",
             "type": "pubkey"
+          },
+          {
+            "name": "extra_approver",
+            "type": "pubkey"
           }
         ]
       }
@@ -1522,7 +1659,7 @@
     {
       "name": "Enrollment",
       "docs": [
-        "Marks an enrollment authorization as used. It is never closed."
+        "Marks an enrollment authorization as used in a season. Never closed."
       ],
       "type": {
         "kind": "struct",
@@ -1552,101 +1689,10 @@
       }
     },
     {
-      "name": "Market",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "season",
-            "type": "pubkey"
-          },
-          {
-            "name": "startup_id",
-            "docs": [
-              "Opaque identifier. Never put a name, URL or email in it."
-            ],
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "supply",
-            "docs": [
-              "Sum of every position's `units` in this market."
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "reserve",
-            "docs": [
-              "Always the curve integral from zero to `supply`."
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "fees",
-            "docs": [
-              "This market's fee sink."
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "max_supply",
-            "type": "u64"
-          },
-          {
-            "name": "buys_enabled",
-            "type": "bool"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "MarketChanged",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "season",
-            "type": "pubkey"
-          },
-          {
-            "name": "season_id",
-            "type": "u64"
-          },
-          {
-            "name": "market",
-            "type": "pubkey"
-          },
-          {
-            "name": "startup_id",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "buys_enabled",
-            "type": "bool"
-          },
-          {
-            "name": "max_supply",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
       "name": "Player",
+      "docs": [
+        "One player wallet enrolled in one season."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -1668,14 +1714,11 @@
             }
           },
           {
-            "name": "available",
+            "name": "free_badges_used",
             "type": "u64"
           },
           {
-            "name": "next_sequence",
-            "docs": [
-              "The sequence the next order must carry. Starts at 1."
-            ],
+            "name": "extra_badges_used",
             "type": "u64"
           },
           {
@@ -1720,10 +1763,6 @@
             }
           },
           {
-            "name": "granted",
-            "type": "u64"
-          },
-          {
             "name": "timestamp",
             "type": "i64"
           }
@@ -1731,45 +1770,9 @@
       }
     },
     {
-      "name": "Position",
-      "docs": [
-        "Kept after a full sell, so the date of the first purchase survives."
-      ],
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "market",
-            "type": "pubkey"
-          },
-          {
-            "name": "player",
-            "type": "pubkey"
-          },
-          {
-            "name": "units",
-            "type": "u64"
-          },
-          {
-            "name": "first_bought_at",
-            "type": "i64"
-          },
-          {
-            "name": "first_bought_slot",
-            "type": "u64"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
       "name": "Season",
       "docs": [
-        "One season and its totals. `granted` always equals",
-        "`available + reserve + fees`."
+        "One season, its dates, its immutable free badge limit and its totals."
       ],
       "type": {
         "kind": "struct",
@@ -1781,7 +1784,7 @@
           {
             "name": "starts_at",
             "docs": [
-              "Enrolling and buying are possible in `starts_at <= now < ends_at`."
+              "Enrolling and backing are possible in `starts_at <= now < ends_at`."
             ],
             "type": "i64"
           },
@@ -1790,11 +1793,25 @@
             "type": "i64"
           },
           {
+            "name": "free_badge_limit",
+            "docs": [
+              "Number of free badges each enrolled player may mint in this season. Immutable."
+            ],
+            "type": "u64"
+          },
+          {
             "name": "enrollment_paused",
             "type": "bool"
           },
           {
-            "name": "buys_paused",
+            "name": "backing_paused",
+            "type": "bool"
+          },
+          {
+            "name": "extra_badges_enabled",
+            "docs": [
+              "Switched off when a season is created. Admin may toggle it while the season runs."
+            ],
             "type": "bool"
           },
           {
@@ -1802,32 +1819,11 @@
             "type": "u64"
           },
           {
-            "name": "markets",
+            "name": "free_badges",
             "type": "u64"
           },
           {
-            "name": "granted",
-            "type": "u64"
-          },
-          {
-            "name": "available",
-            "docs": [
-              "Sum of every player's `available`."
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "reserve",
-            "docs": [
-              "Sum of every market's `reserve`."
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "fees",
-            "docs": [
-              "Sum of every market's `fees`. Nothing can take credits out of it."
-            ],
+            "name": "extra_badges",
             "type": "u64"
           },
           {
@@ -1859,31 +1855,81 @@
             "type": "i64"
           },
           {
+            "name": "free_badge_limit",
+            "type": "u64"
+          },
+          {
             "name": "enrollment_paused",
             "type": "bool"
           },
           {
-            "name": "buys_paused",
+            "name": "backing_paused",
+            "type": "bool"
+          },
+          {
+            "name": "extra_badges_enabled",
             "type": "bool"
           }
         ]
       }
     },
     {
-      "name": "TradeExecuted",
+      "name": "Startup",
+      "docs": [
+        "A startup registered once across all seasons."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
-            "name": "season",
-            "type": "pubkey"
+            "name": "startup_id",
+            "docs": [
+              "Opaque identifier. Never put a name, URL or email in it."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           },
           {
-            "name": "season_id",
+            "name": "backing_enabled",
+            "type": "bool"
+          },
+          {
+            "name": "badge_count",
+            "docs": [
+              "Total badges issued for this startup across all seasons (`free_badges + extra_badges`)."
+            ],
             "type": "u64"
           },
           {
-            "name": "market",
+            "name": "free_badges",
+            "type": "u64"
+          },
+          {
+            "name": "extra_badges",
+            "type": "u64"
+          },
+          {
+            "name": "registered_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "StartupChanged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "startup",
             "type": "pubkey"
           },
           {
@@ -1896,69 +1942,11 @@
             }
           },
           {
-            "name": "player",
-            "type": "pubkey"
-          },
-          {
-            "name": "wallet",
-            "type": "pubkey"
-          },
-          {
-            "name": "sequence",
-            "docs": [
-              "The accepted order sequence of this player."
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "is_buy",
+            "name": "backing_enabled",
             "type": "bool"
           },
           {
-            "name": "amount",
-            "type": "u64"
-          },
-          {
-            "name": "gross",
-            "type": "u64"
-          },
-          {
-            "name": "fee",
-            "type": "u64"
-          },
-          {
-            "name": "total",
-            "type": "u64"
-          },
-          {
-            "name": "supply_before",
-            "type": "u64"
-          },
-          {
-            "name": "supply_after",
-            "type": "u64"
-          },
-          {
-            "name": "reserve_after",
-            "docs": [
-              "This market's reserve."
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "available_after",
-            "type": "u64"
-          },
-          {
-            "name": "units_after",
-            "type": "u64"
-          },
-          {
-            "name": "timestamp",
-            "type": "i64"
-          },
-          {
-            "name": "slot",
+            "name": "badge_count",
             "type": "u64"
           }
         ]
@@ -1967,37 +1955,45 @@
   ],
   "constants": [
     {
+      "name": "BADGE_SEED",
+      "type": "bytes",
+      "value": "[98, 97, 100, 103, 101, 45, 118, 50]"
+    },
+    {
       "name": "CONFIG_SEED",
       "docs": [
-        "Seeds carry the version, so a v2 layout can never read a v1 account."
+        "Seeds carry `-v2`, so v2 accounts never collide with v1 layouts."
       ],
       "type": "bytes",
-      "value": "[99, 111, 110, 102, 105, 103, 45, 118, 49]"
+      "value": "[99, 111, 110, 102, 105, 103, 45, 118, 50]"
+    },
+    {
+      "name": "DEFAULT_FREE_BADGE_LIMIT",
+      "docs": [
+        "Default free badges per player per season."
+      ],
+      "type": "u64",
+      "value": "2"
     },
     {
       "name": "ENROLLMENT_SEED",
       "type": "bytes",
-      "value": "[101, 110, 114, 111, 108, 108, 109, 101, 110, 116, 45, 118, 49]"
-    },
-    {
-      "name": "MARKET_SEED",
-      "type": "bytes",
-      "value": "[109, 97, 114, 107, 101, 116, 45, 118, 49]"
+      "value": "[101, 110, 114, 111, 108, 108, 109, 101, 110, 116, 45, 118, 50]"
     },
     {
       "name": "PLAYER_SEED",
       "type": "bytes",
-      "value": "[112, 108, 97, 121, 101, 114, 45, 118, 49]"
-    },
-    {
-      "name": "POSITION_SEED",
-      "type": "bytes",
-      "value": "[112, 111, 115, 105, 116, 105, 111, 110, 45, 118, 49]"
+      "value": "[112, 108, 97, 121, 101, 114, 45, 118, 50]"
     },
     {
       "name": "SEASON_SEED",
       "type": "bytes",
-      "value": "[115, 101, 97, 115, 111, 110, 45, 118, 49]"
+      "value": "[115, 101, 97, 115, 111, 110, 45, 118, 50]"
+    },
+    {
+      "name": "STARTUP_SEED",
+      "type": "bytes",
+      "value": "[115, 116, 97, 114, 116, 117, 112, 45, 118, 50]"
     }
   ]
 }

@@ -1,8 +1,8 @@
-"""Offline Devnet manifest, IDL/ABI, and cluster/authority binding validation (#98).
+"""Offline Devnet manifest, IDL/ABI, and cluster/authority binding validation (v2).
 
-Fails closed on mainnet, unsupported genesis hashes, custom non-devnet RPC URLs,
-program/IDL/PDA/authority/binary mismatches, legacy program ID reuse, or leaked secret fields.
-Never submits RPC transactions or deploys programs.
+Fails closed on mainnet, unknown/unsupported clusters and genesis hashes, custom non-devnet
+RPC URLs, program/IDL/PDA/authority/binary mismatches, legacy program ID reuse, or leaked
+secret fields. Never submits RPC transactions or deploys programs.
 """
 
 from __future__ import annotations
@@ -21,23 +21,20 @@ from .constants import (
     DEVNET_CLUSTER,
     DEVNET_GENESIS_HASH,
     DEVNET_RPC,
+    DEFAULT_FREE_BADGE_LIMIT,
     FORBIDDEN_CLUSTERS,
     FORBIDDEN_GENESIS_HASHES,
     FORBIDDEN_INSTRUCTION_SUBSTRINGS,
-    FROZEN_IDL_SHA256_V1,
-    FROZEN_PROGRAM_ID_V1,
+    FROZEN_IDL_SHA256_V2,
+    FROZEN_PROGRAM_ID_V2,
     HEX_SHA256_RE,
-    INITIAL_GRANT,
     LOCALNET_CLUSTER,
     LOOPBACK_RPC_RE,
     MAINNET_GENESIS_HASH,
     MANIFEST_SCHEMA_VERSION,
-    MAX_BUY_AMOUNT,
-    MAX_MARKET_SUPPLY,
-    MAX_ORDER_LIFETIME_SECS,
-    REQUIRED_ACCOUNTS_V1,
-    REQUIRED_EVENTS_V1,
-    REQUIRED_INSTRUCTIONS_V1,
+    REQUIRED_ACCOUNTS_V2,
+    REQUIRED_EVENTS_V2,
+    REQUIRED_INSTRUCTIONS_V2,
     RETIRED_DEVNET_GENESIS_HASHES,
     U64_MAX,
 )
@@ -70,6 +67,7 @@ REQUIRED_AUTHORITY_KEYS = frozenset(
         "admin",
         "approver",
         "enroller",
+        "extra_approver",
         "fee_sponsor",
     }
 )
@@ -83,20 +81,15 @@ REQUIRED_SEASON_KEYS = frozenset(
         "season_id",
         "starts_at",
         "ends_at",
+        "free_badge_limit",
         "slot_high_water_mark",
         "enrollment_paused",
-        "buys_paused",
+        "backing_paused",
+        "extra_badges_enabled",
     }
 )
 
-REQUIRED_LIMIT_KEYS = frozenset(
-    {
-        "initial_grant",
-        "max_buy",
-        "max_supply",
-        "max_order_lifetime_secs",
-    }
-)
+REQUIRED_LIMIT_KEYS = frozenset({"free_badge_limit"})
 
 SECRET_KEY_SUBSTRINGS = (
     "secret",
@@ -144,7 +137,6 @@ def _check_sha256(value: Any, label: str, errors: list[str]) -> str | None:
 
 
 def _normalize_optional_pubkey(value: Any) -> str | None:
-    """Normalize an on-chain unset default pubkey (all-1s) to None for pending_admin comparisons."""
     if value is None or value == DEFAULT_PUBKEY:
         return None
     return value
@@ -165,7 +157,6 @@ def _scan_for_leaked_secrets(obj: Any, path: str, errors: list[str]) -> None:
 
 
 def read_legacy_program_id(repo_root: Path = ROOT) -> str | None:
-    """Return the legacy artist engine program ID if present, so scout_game never reuses it."""
     lib_rs = repo_root / "engine/programs/sol_proj/src/lib.rs"
     if not lib_rs.is_file():
         return None
@@ -185,7 +176,7 @@ def validate_idl_document(
     raw_bytes: bytes | None = None,
     expected_idl_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Validate a scout_game v1 Anchor IDL document offline."""
+    """Validate a scout_game v2 Anchor IDL document offline."""
     errors: list[str] = []
     if not isinstance(idl, dict):
         return {"ok": False, "errors": ["IDL must be a JSON object"], "idl_sha256": None}
@@ -209,20 +200,19 @@ def validate_idl_document(
     instructions = idl.get("instructions")
     if not isinstance(instructions, list):
         errors.append("IDL missing 'instructions' list")
-        instruction_names: set[str] = set()
     else:
         instruction_names = {
             str(item.get("name"))
             for item in instructions
             if isinstance(item, dict) and isinstance(item.get("name"), str)
         }
-        missing_ix = sorted(REQUIRED_INSTRUCTIONS_V1 - instruction_names)
+        missing_ix = sorted(REQUIRED_INSTRUCTIONS_V2 - instruction_names)
         if missing_ix:
-            errors.append(f"IDL missing required v1 instructions: {', '.join(missing_ix)}")
+            errors.append(f"IDL missing required v2 instructions: {', '.join(missing_ix)}")
         for name in sorted(instruction_names):
             lowered = name.lower()
             if any(sub in lowered for sub in FORBIDDEN_INSTRUCTION_SUBSTRINGS):
-                errors.append(f"IDL contains forbidden instruction for free game ABI: {name}")
+                errors.append(f"IDL contains forbidden instruction for badge ABI: {name}")
 
     accounts = idl.get("accounts")
     if not isinstance(accounts, list):
@@ -233,9 +223,9 @@ def validate_idl_document(
             for item in accounts
             if isinstance(item, dict) and isinstance(item.get("name"), str)
         }
-        missing_acct = sorted(REQUIRED_ACCOUNTS_V1 - account_names)
+        missing_acct = sorted(REQUIRED_ACCOUNTS_V2 - account_names)
         if missing_acct:
-            errors.append(f"IDL missing required v1 accounts: {', '.join(missing_acct)}")
+            errors.append(f"IDL missing required v2 accounts: {', '.join(missing_acct)}")
 
     events = idl.get("events")
     if not isinstance(events, list):
@@ -246,9 +236,9 @@ def validate_idl_document(
             for item in events
             if isinstance(item, dict) and isinstance(item.get("name"), str)
         }
-        missing_evt = sorted(REQUIRED_EVENTS_V1 - event_names)
+        missing_evt = sorted(REQUIRED_EVENTS_V2 - event_names)
         if missing_evt:
-            errors.append(f"IDL missing required v1 events: {', '.join(missing_evt)}")
+            errors.append(f"IDL missing required v2 events: {', '.join(missing_evt)}")
 
     return {
         "ok": len(errors) == 0,
@@ -262,25 +252,14 @@ def validate_manifest(
     manifest: dict[str, Any],
     *,
     allow_localnet: bool = False,
-    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
-    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V2,
+    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V2,
     idl_path: Path | None = None,
     binary_path: Path | None = None,
     legacy_program_id: str | None = None,
     allowed_retired_devnet_genesis_hashes: frozenset[str] | set[str] | None = None,
 ) -> dict[str, Any]:
-    """Strictly validate a scout_game release manifest offline.
-
-    Fail-closed rules:
-    - Rejects mainnet / mainnet-beta / testnet clusters and genesis hashes.
-    - For devnet: requires exact public devnet RPC and devnet genesis hash.
-    - For localnet (only when allow_localnet=True): requires loopback HTTP RPC and
-      a non-mainnet, non-devnet, non-testnet canonical 32-byte base58 genesis hash.
-    - Pins program_id and idl_sha256 against the frozen v1 contract by default.
-    - Rejects season_id == 0 and cryptographically derives and verifies config & season PDAs.
-    - Rejects unknown fields, leaked secret/keypair material, authority collisions,
-      and legacy artist program ID reuse.
-    """
+    """Strictly validate a scout_game v2 release manifest offline."""
     errors: list[str] = []
 
     if not isinstance(manifest, dict):
@@ -319,7 +298,9 @@ def validate_manifest(
     if not isinstance(cluster, str) or not cluster:
         errors.append("cluster must be a non-empty string")
     elif cluster.lower() in FORBIDDEN_CLUSTERS or "mainnet" in cluster.lower():
-        errors.append(f"Forbidden cluster '{cluster}': mainnet and testnet are unconditionally rejected")
+        errors.append(
+            f"Forbidden cluster '{cluster}': mainnet and testnet are unconditionally rejected"
+        )
     elif cluster not in ALLOWED_CLUSTERS:
         errors.append(f"Unsupported cluster '{cluster}'")
     elif cluster == LOCALNET_CLUSTER and not allow_localnet:
@@ -367,7 +348,7 @@ def validate_manifest(
         and program_id != expected_program_id
     ):
         errors.append(
-            f"program_id mismatch against pinned v1 program: expected {expected_program_id}, got {program_id}"
+            f"program_id mismatch against pinned v2 program: expected {expected_program_id}, got {program_id}"
         )
 
     effective_legacy_id = (
@@ -381,7 +362,7 @@ def validate_manifest(
     idl_sha256 = _check_sha256(manifest.get("idl_sha256"), "idl_sha256", errors)
     if expected_idl_sha256 is not None and idl_sha256 is not None and idl_sha256 != expected_idl_sha256:
         errors.append(
-            f"idl_sha256 mismatch against pinned v1 IDL: expected {expected_idl_sha256}, got {idl_sha256}"
+            f"idl_sha256 mismatch against pinned v2 IDL: expected {expected_idl_sha256}, got {idl_sha256}"
         )
 
     binary_sha256 = _check_sha256(manifest.get("binary_sha256"), "binary_sha256", errors)
@@ -434,6 +415,7 @@ def validate_manifest(
 
     season = manifest.get("season")
     season_id_int: int | None = None
+    season_free_limit: int | None = None
     if not isinstance(season, dict):
         errors.append("season must be a JSON object")
     else:
@@ -447,6 +429,11 @@ def validate_manifest(
         season_id_int = _parse_canonical_u64(season.get("season_id"), "season.season_id", errors)
         if season_id_int is not None and season_id_int == 0:
             errors.append("season.season_id must be >= 1 (season 0 is rejected by scout_game)")
+        season_free_limit = _parse_canonical_u64(
+            season.get("free_badge_limit"), "season.free_badge_limit", errors
+        )
+        if season_free_limit is not None and season_free_limit != DEFAULT_FREE_BADGE_LIMIT:
+            errors.append(f"season.free_badge_limit must be {DEFAULT_FREE_BADGE_LIMIT}")
         _parse_canonical_u64(season.get("slot_high_water_mark"), "season.slot_high_water_mark", errors)
         starts_at = season.get("starts_at")
         ends_at = season.get("ends_at")
@@ -458,8 +445,10 @@ def validate_manifest(
             errors.append("season.ends_at must be strictly greater than season.starts_at")
         if not isinstance(season.get("enrollment_paused"), bool):
             errors.append("season.enrollment_paused must be a boolean")
-        if not isinstance(season.get("buys_paused"), bool):
-            errors.append("season.buys_paused must be a boolean")
+        if not isinstance(season.get("backing_paused"), bool):
+            errors.append("season.backing_paused must be a boolean")
+        if not isinstance(season.get("extra_badges_enabled"), bool):
+            errors.append("season.extra_badges_enabled must be a boolean")
 
     pdas = manifest.get("pdas")
     if not isinstance(pdas, dict):
@@ -505,23 +494,18 @@ def validate_manifest(
             errors.append(f"Missing required limits fields: {', '.join(missing_limits)}")
         if extra_limits:
             errors.append(f"Unexpected limits fields: {', '.join(extra_limits)}")
-        grant = _parse_canonical_u64(limits.get("initial_grant"), "limits.initial_grant", errors)
-        if grant is not None and grant != INITIAL_GRANT:
-            errors.append(
-                f"limits.initial_grant must equal {INITIAL_GRANT} microcredits, got {grant}"
-            )
-        max_buy = _parse_canonical_u64(limits.get("max_buy"), "limits.max_buy", errors)
-        if max_buy is not None and max_buy != MAX_BUY_AMOUNT:
-            errors.append(f"limits.max_buy must equal {MAX_BUY_AMOUNT}, got {max_buy}")
-        max_supply = _parse_canonical_u64(limits.get("max_supply"), "limits.max_supply", errors)
-        if max_supply is not None and max_supply != MAX_MARKET_SUPPLY:
-            errors.append(f"limits.max_supply must equal {MAX_MARKET_SUPPLY}, got {max_supply}")
-        lifetime = _parse_canonical_u64(
-            limits.get("max_order_lifetime_secs"), "limits.max_order_lifetime_secs", errors
+        lim_free = _parse_canonical_u64(
+            limits.get("free_badge_limit"), "limits.free_badge_limit", errors
         )
-        if lifetime is not None and lifetime != MAX_ORDER_LIFETIME_SECS:
+        if lim_free is not None and lim_free != DEFAULT_FREE_BADGE_LIMIT:
+            errors.append(f"limits.free_badge_limit must be {DEFAULT_FREE_BADGE_LIMIT}")
+        if (
+            lim_free is not None
+            and season_free_limit is not None
+            and lim_free != season_free_limit
+        ):
             errors.append(
-                f"limits.max_order_lifetime_secs must equal {MAX_ORDER_LIFETIME_SECS}, got {lifetime}"
+                f"limits.free_badge_limit ({lim_free}) must match season.free_badge_limit ({season_free_limit})"
             )
 
     if idl_path is not None:
@@ -564,17 +548,11 @@ def verify_observed_cluster_state(
     observed: dict[str, Any],
     *,
     allow_localnet: bool = False,
-    expected_program_id: str | None = FROZEN_PROGRAM_ID_V1,
-    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V1,
+    expected_program_id: str | None = FROZEN_PROGRAM_ID_V2,
+    expected_idl_sha256: str | None = FROZEN_IDL_SHA256_V2,
     require_season: bool = True,
 ) -> dict[str, Any]:
-    """Compare a validated manifest against observed cluster/program/config/season state.
-
-    Fails closed on missing/non-finalized commitment, missing/stale slot, missing/mismatched
-    IDL SHA-256, genesis/program/binary/upgrade-authority/Config-owner/role mismatch, and
-    (unless `require_season=False` for explicit pre-season setup) missing/mismatched Season PDA.
-    Accepts on-chain all-ones default pubkey for unset `pending_admin`.
-    """
+    """Compare a validated v2 manifest against observed finalized cluster/program/config/season state."""
     manifest_check = validate_manifest(
         manifest,
         allow_localnet=allow_localnet,
@@ -596,11 +574,7 @@ def verify_observed_cluster_state(
             f"Observed state must specify commitment='finalized', got {commitment!r}"
         )
 
-    hwm_str = (
-        (manifest.get("season") or {}).get("slot_high_water_mark")
-        if isinstance(manifest, dict)
-        else None
-    )
+    hwm_str = (manifest.get("season") or {}).get("slot_high_water_mark")
     obs_slot = observed.get("slot")
     if not isinstance(obs_slot, str) or not CANONICAL_U64_RE.fullmatch(obs_slot):
         errors.append("Observed state must include canonical u64 string 'slot'")
@@ -669,7 +643,7 @@ def verify_observed_cluster_state(
             errors.append("Observed config PDA address does not match manifest.pdas.config")
         if obs_config.get("genesis_hash") != manifest.get("genesis_hash"):
             errors.append("Observed on-chain Config.genesis_hash does not match manifest.genesis_hash")
-        for role in ("admin", "approver", "enroller"):
+        for role in ("admin", "approver", "enroller", "extra_approver"):
             if obs_config.get(role) != expected_auth.get(role):
                 errors.append(
                     f"Observed Config.{role} mismatch: manifest={expected_auth.get(role)!r}, "
@@ -690,6 +664,7 @@ def verify_observed_cluster_state(
     elif not isinstance(obs_season, dict):
         errors.append("Observed season state must be a JSON object")
     else:
+        man_season = manifest.get("season") or {}
         if obs_season.get("owner") != manifest.get("program_id"):
             errors.append(
                 f"Observed season account owner mismatch: expected {manifest.get('program_id')!r}, "
@@ -697,11 +672,18 @@ def verify_observed_cluster_state(
             )
         if obs_season.get("address") != (manifest.get("pdas") or {}).get("season"):
             errors.append("Observed season PDA address does not match manifest.pdas.season")
-        if obs_season.get("season_id") != (manifest.get("season") or {}).get("season_id"):
+        if obs_season.get("season_id") != man_season.get("season_id"):
             errors.append("Observed season_id does not match manifest.season.season_id")
+        if obs_season.get("free_badge_limit") != man_season.get("free_badge_limit"):
+            errors.append(
+                f"Observed season.free_badge_limit mismatch: manifest={man_season.get('free_badge_limit')!r}, "
+                f"observed={obs_season.get('free_badge_limit')!r}"
+            )
         if not isinstance(obs_season.get("enrollment_paused"), bool):
             errors.append("Observed season.enrollment_paused must be a boolean")
-        if not isinstance(obs_season.get("buys_paused"), bool):
-            errors.append("Observed season.buys_paused must be a boolean")
+        if not isinstance(obs_season.get("backing_paused"), bool):
+            errors.append("Observed season.backing_paused must be a boolean")
+        if not isinstance(obs_season.get("extra_badges_enabled"), bool):
+            errors.append("Observed season.extra_badges_enabled must be a boolean")
 
     return {"ok": len(errors) == 0, "errors": errors}

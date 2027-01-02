@@ -10,14 +10,14 @@ import {
 import { assertIdlHasSymbols } from './idl.js';
 import { assertLocalGenesisHash, assertLocalRpcUrl } from './ports.js';
 import {
+    badgePda,
     configPda,
     enrollmentPda,
-    marketPda,
     opaqueId32,
     playerPda,
-    positionPda,
     programDataPda,
     seasonPda,
+    startupPda,
 } from './pda.js';
 import { canonicalizeSnapshot } from './snapshot.js';
 
@@ -30,28 +30,29 @@ export const REQUIRED_INSTRUCTIONS = [
     'accept_admin',
     'create_season',
     'set_season_pauses',
-    'register_market',
-    'set_market',
+    'set_season_extra_badges',
+    'register_startup',
+    'set_startup',
     'enroll',
-    'buy',
-    'sell',
+    'back',
+    'back_extra',
 ];
 
 export const REQUIRED_ACCOUNTS = [
     'Config',
     'Season',
-    'Market',
+    'Startup',
     'Player',
     'Enrollment',
-    'Position',
+    'Badge',
 ];
 
 export const REQUIRED_EVENTS = [
     'ConfigChanged',
     'SeasonChanged',
-    'MarketChanged',
+    'StartupChanged',
     'PlayerEnrolled',
-    'TradeExecuted',
+    'BadgeMinted',
 ];
 
 export function keypairWallet(kp) {
@@ -68,18 +69,19 @@ export function keypairWallet(kp) {
     };
 }
 
-function pickField(obj, ...names) {
-    for (const name of names) {
-        if (obj && obj[name] !== undefined && obj[name] !== null) return obj[name];
-    }
-    throw new Error(`Expected one of [${names.join(', ')}] in account keys [${Object.keys(obj ?? {}).join(', ')}]`);
-}
-
 function toBigIntField(val) {
     if (typeof val === 'bigint') return val;
     if (typeof val === 'number') return BigInt(val);
     if (val && typeof val.toString === 'function') return BigInt(val.toString());
     throw new Error(`Cannot convert field to BigInt: ${String(val)}`);
+}
+
+function decodeBadgeKind(kindObj) {
+    if (kindObj && typeof kindObj === 'object') {
+        if ('free' in kindObj) return 'free';
+        if ('bought' in kindObj) return 'bought';
+    }
+    throw new Error(`Unexpected BadgeKind encoding: ${JSON.stringify(kindObj)}`);
 }
 
 function extractErrorCode(err, idl) {
@@ -106,6 +108,7 @@ export function createGameClient({
     admin = Keypair.generate(),
     approver = Keypair.generate(),
     enroller = Keypair.generate(),
+    extraApprover = Keypair.generate(),
 }) {
     assertLocalRpcUrl(rpcUrl);
     assertIdlHasSymbols(idl, {
@@ -208,12 +211,19 @@ export function createGameClient({
         adminPk = admin.publicKey,
         approverPk = approver.publicKey,
         enrollerPk = enroller.publicKey,
+        extraApproverPk = extraApprover.publicKey,
         signer = upgradeAuthority,
         accounts = {},
     }) =>
         measure('initializeConfig', () =>
             program.methods
-                .initializeConfig(Array.from(genesisHash), adminPk, approverPk, enrollerPk)
+                .initializeConfig(
+                    Array.from(genesisHash),
+                    adminPk,
+                    approverPk,
+                    enrollerPk,
+                    extraApproverPk,
+                )
                 .accountsStrict({
                     upgradeAuthority: signer.publicKey,
                     config,
@@ -229,12 +239,13 @@ export function createGameClient({
     const setRoles = ({
         approverPk = approver.publicKey,
         enrollerPk = enroller.publicKey,
+        extraApproverPk = extraApprover.publicKey,
         signer = admin,
         accounts = {},
     }) =>
         measure('setRoles', () =>
             program.methods
-                .setRoles(approverPk, enrollerPk)
+                .setRoles(approverPk, enrollerPk, extraApproverPk)
                 .accountsStrict({
                     admin: signer.publicKey,
                     config,
@@ -274,6 +285,7 @@ export function createGameClient({
         seasonId,
         startsAt,
         endsAt,
+        freeBadgeLimit = 2,
         signer = admin,
         payerKp = payer,
         accounts = {},
@@ -281,7 +293,12 @@ export function createGameClient({
         measure('createSeason', () => {
             const season = seasonPda(programId, seasonId);
             return program.methods
-                .createSeason(new BN(String(seasonId)), new BN(String(startsAt)), new BN(String(endsAt)))
+                .createSeason(
+                    new BN(String(seasonId)),
+                    new BN(String(startsAt)),
+                    new BN(String(endsAt)),
+                    new BN(String(freeBadgeLimit)),
+                )
                 .accountsStrict({
                     payer: payerKp.publicKey,
                     admin: signer.publicKey,
@@ -297,14 +314,14 @@ export function createGameClient({
     const setSeasonPauses = ({
         seasonId,
         enrollmentPaused,
-        buysPaused,
+        backingPaused,
         signer = admin,
         accounts = {},
     }) =>
         measure('setSeasonPauses', () => {
             const season = seasonPda(programId, seasonId);
             return program.methods
-                .setSeasonPauses(Boolean(enrollmentPaused), Boolean(buysPaused))
+                .setSeasonPauses(Boolean(enrollmentPaused), Boolean(backingPaused))
                 .accountsStrict({
                     admin: signer.publicKey,
                     config,
@@ -315,26 +332,42 @@ export function createGameClient({
                 .rpc();
         });
 
-    const registerMarket = ({
+    const setSeasonExtraBadges = ({
         seasonId,
+        extraBadgesEnabled,
+        signer = admin,
+        accounts = {},
+    }) =>
+        measure('setSeasonExtraBadges', () => {
+            const season = seasonPda(programId, seasonId);
+            return program.methods
+                .setSeasonExtraBadges(Boolean(extraBadgesEnabled))
+                .accountsStrict({
+                    admin: signer.publicKey,
+                    config,
+                    season,
+                    ...accounts,
+                })
+                .signers(dedupSigners([signer]))
+                .rpc();
+        });
+
+    const registerStartup = ({
         startupId,
-        maxSupply,
         signer = approver,
         payerKp = payer,
         accounts = {},
     }) =>
-        measure('registerMarket', () => {
+        measure('registerStartup', () => {
             const idBytes = opaqueId32(startupId);
-            const season = seasonPda(programId, seasonId);
-            const market = marketPda(programId, season, idBytes);
+            const startup = startupPda(programId, idBytes);
             return program.methods
-                .registerMarket(Array.from(idBytes), new BN(String(maxSupply)))
+                .registerStartup(Array.from(idBytes))
                 .accountsStrict({
                     payer: payerKp.publicKey,
                     approver: signer.publicKey,
                     config,
-                    season,
-                    market,
+                    startup,
                     systemProgram: SystemProgram.programId,
                     ...accounts,
                 })
@@ -342,25 +375,21 @@ export function createGameClient({
                 .rpc();
         });
 
-    const setMarket = ({
-        seasonId,
+    const setStartup = ({
         startupId,
-        buysEnabled,
-        maxSupply,
+        backingEnabled,
         signer = approver,
         accounts = {},
     }) =>
-        measure('setMarket', () => {
+        measure('setStartup', () => {
             const idBytes = opaqueId32(startupId);
-            const season = seasonPda(programId, seasonId);
-            const market = marketPda(programId, season, idBytes);
+            const startup = startupPda(programId, idBytes);
             return program.methods
-                .setMarket(Boolean(buysEnabled), new BN(String(maxSupply)))
+                .setStartup(Boolean(backingEnabled))
                 .accountsStrict({
                     approver: signer.publicKey,
                     config,
-                    season,
-                    market,
+                    startup,
                     ...accounts,
                 })
                 .signers(dedupSigners([signer]))
@@ -397,37 +426,28 @@ export function createGameClient({
                 .rpc();
         });
 
-    const buy = ({
+    const back = ({
         seasonId,
         walletKp,
         startupId,
-        amount,
-        maxDebit,
-        expiresAt,
-        sequence,
         payerKp = payer,
         accounts = {},
     }) =>
-        measure('buy', () => {
+        measure('back', () => {
             const idBytes = opaqueId32(startupId);
             const season = seasonPda(programId, seasonId);
-            const market = marketPda(programId, season, idBytes);
+            const startup = startupPda(programId, idBytes);
             const player = playerPda(programId, season, walletKp.publicKey);
-            const position = positionPda(programId, market, player);
+            const badge = badgePda(programId, startup, walletKp.publicKey);
             return program.methods
-                .buy(
-                    new BN(String(amount)),
-                    new BN(String(maxDebit)),
-                    new BN(String(expiresAt)),
-                    new BN(String(sequence)),
-                )
+                .back()
                 .accountsStrict({
                     payer: payerKp.publicKey,
                     wallet: walletKp.publicKey,
                     season,
-                    market,
+                    startup,
                     player,
-                    position,
+                    badge,
                     systemProgram: SystemProgram.programId,
                     ...accounts,
                 })
@@ -435,38 +455,35 @@ export function createGameClient({
                 .rpc();
         });
 
-    const sell = ({
+    const backExtra = ({
         seasonId,
         walletKp,
         startupId,
-        amount,
-        minReceipt,
-        expiresAt,
-        sequence,
+        extraApproverKp = extraApprover,
+        payerKp = payer,
         accounts = {},
     }) =>
-        measure('sell', () => {
+        measure('backExtra', () => {
             const idBytes = opaqueId32(startupId);
             const season = seasonPda(programId, seasonId);
-            const market = marketPda(programId, season, idBytes);
+            const startup = startupPda(programId, idBytes);
             const player = playerPda(programId, season, walletKp.publicKey);
-            const position = positionPda(programId, market, player);
+            const badge = badgePda(programId, startup, walletKp.publicKey);
             return program.methods
-                .sell(
-                    new BN(String(amount)),
-                    new BN(String(minReceipt)),
-                    new BN(String(expiresAt)),
-                    new BN(String(sequence)),
-                )
+                .backExtra()
                 .accountsStrict({
+                    payer: payerKp.publicKey,
                     wallet: walletKp.publicKey,
+                    extraApprover: extraApproverKp.publicKey,
+                    config,
                     season,
-                    market,
+                    startup,
                     player,
-                    position,
+                    badge,
+                    systemProgram: SystemProgram.programId,
                     ...accounts,
                 })
-                .signers(dedupSigners([walletKp]))
+                .signers(dedupSigners([payerKp, walletKp, extraApproverKp]))
                 .rpc();
         });
 
@@ -478,9 +495,8 @@ export function createGameClient({
         return program.account.season.fetch(seasonPda(programId, seasonId));
     }
 
-    async function fetchMarket(seasonId, startupId) {
-        const season = seasonPda(programId, seasonId);
-        return program.account.market.fetch(marketPda(programId, season, startupId));
+    async function fetchStartup(startupId) {
+        return program.account.startup.fetch(startupPda(programId, startupId));
     }
 
     async function fetchPlayer(seasonId, walletPk) {
@@ -488,14 +504,12 @@ export function createGameClient({
         return program.account.player.fetch(playerPda(programId, season, walletPk));
     }
 
-    async function fetchPosition(seasonId, startupId, walletPk) {
-        const season = seasonPda(programId, seasonId);
-        const market = marketPda(programId, season, startupId);
-        const player = playerPda(programId, season, walletPk);
-        const addr = positionPda(programId, market, player);
+    async function fetchBadge(startupId, walletPk) {
+        const startup = startupPda(programId, startupId);
+        const addr = badgePda(programId, startup, walletPk);
         const info = await connection.getAccountInfo(addr, 'confirmed');
         if (!info) return null;
-        return program.account.position.fetch(addr);
+        return program.account.badge.fetch(addr);
     }
 
     async function captureRawAccounts(pubkeys) {
@@ -516,25 +530,24 @@ export function createGameClient({
         assertLocalGenesisHash(genesisHash);
 
         const seasonAddr = seasonPda(programId, seasonId);
-        const marketAddrs = startupIds.map((id) => marketPda(programId, seasonAddr, id));
+        const startupAddrs = startupIds.map((id) => startupPda(programId, id));
         const playerAddrs = playerWallets.map((w) => playerPda(programId, seasonAddr, w));
-        const positionMeta = [];
-        for (let mi = 0; mi < startupIds.length; mi++) {
+        const badgeMeta = [];
+        for (let si = 0; si < startupIds.length; si++) {
             for (let pi = 0; pi < playerWallets.length; pi++) {
-                positionMeta.push({
-                    mi,
-                    pi,
+                badgeMeta.push({
+                    si,
                     walletPk: playerWallets[pi],
-                    addr: positionPda(programId, marketAddrs[mi], playerAddrs[pi]),
+                    addr: badgePda(programId, startupAddrs[si], playerWallets[pi]),
                 });
             }
         }
 
         const allAddrs = [
             seasonAddr,
-            ...marketAddrs,
+            ...startupAddrs,
             ...playerAddrs,
-            ...positionMeta.map((p) => p.addr),
+            ...badgeMeta.map((b) => b.addr),
         ];
         const resp = await connection.getMultipleAccountsInfoAndContext(allAddrs, 'confirmed');
         const slot = BigInt(resp.context.slot).toString();
@@ -545,22 +558,21 @@ export function createGameClient({
         if (!seasonInfo) throw new Error(`Season account ${seasonAddr.toBase58()} not found`);
         const seasonAcc = program.coder.accounts.decode('season', seasonInfo.data);
 
-        const markets = [];
-        const marketHexIds = [];
-        for (let i = 0; i < marketAddrs.length; i++) {
+        const startups = [];
+        const startupHexIds = [];
+        for (let i = 0; i < startupAddrs.length; i++) {
             const info = infos[cursor++];
-            if (!info) throw new Error(`Market account ${marketAddrs[i].toBase58()} not found`);
-            const acc = program.coder.accounts.decode('market', info.data);
-            const onChainStartupHex = Buffer.from(acc.startupId).toString('hex');
-            marketHexIds.push(onChainStartupHex);
-            markets.push({
-                startupId: onChainStartupHex,
-                address: marketAddrs[i].toBase58(),
-                supply: toBigIntField(pickField(acc, 'supply', 'tokenSupply')),
-                reserve: toBigIntField(pickField(acc, 'reserve')),
-                fees: toBigIntField(pickField(acc, 'fees', 'feeSink', 'totalFees')),
-                maxSupply: toBigIntField(pickField(acc, 'maxSupply')),
-                active: Boolean(pickField(acc, 'buysEnabled', 'active')),
+            if (!info) throw new Error(`Startup account ${startupAddrs[i].toBase58()} not found`);
+            const acc = program.coder.accounts.decode('startup', info.data);
+            const hexId = Buffer.from(acc.startupId).toString('hex');
+            startupHexIds.push(hexId);
+            startups.push({
+                startupId: hexId,
+                address: startupAddrs[i].toBase58(),
+                backingEnabled: Boolean(acc.backingEnabled),
+                badgeCount: toBigIntField(acc.badgeCount),
+                freeBadges: toBigIntField(acc.freeBadges),
+                extraBadges: toBigIntField(acc.extraBadges),
             });
         }
 
@@ -572,21 +584,25 @@ export function createGameClient({
             players.push({
                 signer: playerWallets[i].toBase58(),
                 address: playerAddrs[i].toBase58(),
-                balance: toBigIntField(pickField(acc, 'available', 'balance', 'credits')),
-                sequence: toBigIntField(pickField(acc, 'nextSequence', 'sequence')),
+                freeBadgesUsed: toBigIntField(acc.freeBadgesUsed),
+                extraBadgesUsed: toBigIntField(acc.extraBadgesUsed),
             });
         }
 
-        const positions = [];
-        for (const meta of positionMeta) {
+        const badges = [];
+        for (const meta of badgeMeta) {
             const info = infos[cursor++];
             if (!info) continue;
-            const acc = program.coder.accounts.decode('position', info.data);
-            positions.push({
-                market: marketHexIds[meta.mi],
-                player: meta.walletPk.toBase58(),
+            const acc = program.coder.accounts.decode('badge', info.data);
+            badges.push({
+                startupId: startupHexIds[meta.si],
+                wallet: meta.walletPk.toBase58(),
                 address: meta.addr.toBase58(),
-                quantity: toBigIntField(pickField(acc, 'units', 'quantity', 'amount')),
+                seasonId: toBigIntField(acc.seasonId),
+                number: toBigIntField(acc.number),
+                kind: decodeBadgeKind(acc.kind),
+                backedAt: toBigIntField(acc.backedAt),
+                backedSlot: toBigIntField(acc.backedSlot),
             });
         }
 
@@ -599,16 +615,17 @@ export function createGameClient({
             season: {
                 seasonId: BigInt(seasonId).toString(),
                 address: seasonAddr.toBase58(),
-                buysPaused: Boolean(pickField(seasonAcc, 'buysPaused')),
-                players: toBigIntField(pickField(seasonAcc, 'players')),
-                available: toBigIntField(pickField(seasonAcc, 'available')),
-                reserve: toBigIntField(pickField(seasonAcc, 'reserve')),
-                feeSink: toBigIntField(pickField(seasonAcc, 'fees', 'feeSink', 'totalFees')),
-                totalGrants: toBigIntField(pickField(seasonAcc, 'granted', 'totalGrants')),
+                freeBadgeLimit: toBigIntField(seasonAcc.freeBadgeLimit),
+                enrollmentPaused: Boolean(seasonAcc.enrollmentPaused),
+                backingPaused: Boolean(seasonAcc.backingPaused),
+                extraBadgesEnabled: Boolean(seasonAcc.extraBadgesEnabled),
+                players: toBigIntField(seasonAcc.players),
+                freeBadges: toBigIntField(seasonAcc.freeBadges),
+                extraBadges: toBigIntField(seasonAcc.extraBadges),
             },
-            markets,
+            startups,
             players,
-            positions,
+            badges,
         });
     }
 
@@ -624,6 +641,7 @@ export function createGameClient({
         admin,
         approver,
         enroller,
+        extraApprover,
         upgradeAuthority,
         fund,
         programDeployed,
@@ -635,16 +653,17 @@ export function createGameClient({
         acceptAdmin,
         createSeason,
         setSeasonPauses,
-        registerMarket,
-        setMarket,
+        setSeasonExtraBadges,
+        registerStartup,
+        setStartup,
         enroll,
-        buy,
-        sell,
+        back,
+        backExtra,
         fetchConfig,
         fetchSeason,
-        fetchMarket,
+        fetchStartup,
         fetchPlayer,
-        fetchPosition,
+        fetchBadge,
         captureRawAccounts,
         snapshotSeason,
     };

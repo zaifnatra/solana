@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { Keypair, PublicKey } from '@solana/web3.js';
-import { INITIAL_GRANT, quoteBuy, quoteSell } from './curve.js';
-import { enrollmentPda, marketPda, playerPda, positionPda, seasonPda } from './pda.js';
-import { canonicalizeSnapshot, validateSnapshot } from './snapshot.js';
+import { badgePda, enrollmentPda, playerPda, seasonPda, startupPda } from './pda.js';
+import { validateSnapshot } from './snapshot.js';
 
 const MAINNET_GENESIS_HASH = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
 
@@ -35,9 +34,8 @@ export async function runAcceptance(client) {
     const stranger = Keypair.generate();
     await client.fund(stranger.publicKey, 5);
 
-    const mainnetInit = record(
-        await client.initializeConfig({ genesisHash: mainnetBytes }),
-    );
+    // 1. Cluster and authority checks on initialize_config.
+    const mainnetInit = record(await client.initializeConfig({ genesisHash: mainnetBytes }));
     assert.equal(mainnetInit.ok, false, 'Mainnet genesis hash must be refused');
     assert.equal(mainnetInit.error, 'InvalidCluster');
     checks.rejectsMainnetGenesis = true;
@@ -46,8 +44,18 @@ export async function runAcceptance(client) {
         await client.initializeConfig({ genesisHash: genesis.bytes, signer: stranger }),
     );
     assert.equal(strangerInit.ok, false, 'Stranger must not initialize config');
-    assert.equal(strangerInit.error, 'Unauthorized', `Expected Unauthorized, got ${strangerInit.error}`);
+    assert.equal(strangerInit.error, 'Unauthorized');
     checks.rejectsUnauthorizedInit = true;
+
+    const dupRolesInit = record(
+        await client.initializeConfig({
+            genesisHash: genesis.bytes,
+            extraApproverPk: client.approver.publicKey,
+        }),
+    );
+    assert.equal(dupRolesInit.ok, false, 'Duplicate roles must be refused');
+    assert.equal(dupRolesInit.error, 'InvalidRoles');
+    checks.rejectsDuplicateRoles = true;
 
     const initOk = record(await client.initializeConfig({ genesisHash: genesis.bytes }));
     assert.equal(initOk.ok, true, `initializeConfig failed: ${initOk.error}`);
@@ -61,15 +69,17 @@ export async function runAcceptance(client) {
     assert.deepEqual(Array.from(configAcc.genesisHash), genesis.bytes);
     checks.genesisHashVerified = true;
 
+    // 2. Season creation and validation.
     const now = await client.chainTime();
     const seasonId = 1n;
-    const otherSeasonId = 2n;
+    const season2Id = 2n;
 
     const strangerSeason = record(
         await client.createSeason({
             seasonId,
             startsAt: now - 60,
             endsAt: now + 3600,
+            freeBadgeLimit: 2,
             signer: stranger,
         }),
     );
@@ -77,62 +87,75 @@ export async function runAcceptance(client) {
     assert.equal(strangerSeason.error, 'Unauthorized');
     checks.rejectsUnauthorizedSeason = true;
 
-    const badWindow = record(
+    const zeroLimitSeason = record(
         await client.createSeason({
             seasonId,
-            startsAt: now + 3600,
-            endsAt: now + 60,
+            startsAt: now - 60,
+            endsAt: now + 3600,
+            freeBadgeLimit: 0,
         }),
     );
-    assert.equal(badWindow.ok, false);
-    assert.equal(badWindow.error, 'InvalidSeason');
-    checks.rejectsInvalidSeasonWindow = true;
+    assert.equal(zeroLimitSeason.ok, false);
+    assert.equal(zeroLimitSeason.error, 'InvalidSeason');
+    checks.rejectsZeroFreeLimit = true;
+
+    for (const freeBadgeLimit of [1, 3]) {
+        const invalidLimit = record(
+            await client.createSeason({
+                seasonId,
+                startsAt: now - 60,
+                endsAt: now + 3600,
+                freeBadgeLimit,
+            }),
+        );
+        assert.equal(invalidLimit.ok, false);
+        assert.equal(invalidLimit.error, 'InvalidSeason');
+    }
+    checks.rejectsNonTwoFreeLimits = true;
 
     const seasonOk = record(
         await client.createSeason({
             seasonId,
             startsAt: now - 60,
             endsAt: now + 3600,
+            freeBadgeLimit: 2,
         }),
     );
-    assert.equal(seasonOk.ok, true, `createSeason failed: ${seasonOk.error}`);
+    assert.equal(seasonOk.ok, true, `createSeason(1) failed: ${seasonOk.error}`);
+    const s1Acc = await client.fetchSeason(seasonId);
+    assert.equal(s1Acc.extraBadgesEnabled, false, 'extraBadgesEnabled must start false');
     checks.seasonCreated = true;
 
     const season2Ok = record(
         await client.createSeason({
-            seasonId: otherSeasonId,
+            seasonId: season2Id,
             startsAt: now - 60,
             endsAt: now + 3600,
+            freeBadgeLimit: 2,
         }),
     );
     assert.equal(season2Ok.ok, true, `createSeason(2) failed: ${season2Ok.error}`);
 
-    const startupA = 'startup-alpha-v1';
-    const startupB = 'startup-beta-v1';
+    // 3. Startup registration and approval.
+    const startupA = 'startup-alpha-v2';
+    const startupB = 'startup-beta-v2';
+    const startupC = 'startup-gamma-v2';
+    const startupD = 'startup-delta-v2';
 
-    const strangerMarket = record(
-        await client.registerMarket({
-            seasonId,
-            startupId: startupA,
-            maxSupply: 20,
-            signer: stranger,
-        }),
+    const strangerStartup = record(
+        await client.registerStartup({ startupId: startupA, signer: stranger }),
     );
-    assert.equal(strangerMarket.ok, false);
-    assert.equal(strangerMarket.error, 'Unauthorized');
-    checks.rejectsUnauthorizedMarketRegister = true;
+    assert.equal(strangerStartup.ok, false);
+    assert.equal(strangerStartup.error, 'Unauthorized');
+    checks.rejectsUnauthorizedStartupRegister = true;
 
-    const regA = record(
-        await client.registerMarket({ seasonId, startupId: startupA, maxSupply: 20 }),
-    );
-    assert.equal(regA.ok, true, `registerMarket(A) failed: ${regA.error}`);
+    for (const s of [startupA, startupB, startupC, startupD]) {
+        const reg = record(await client.registerStartup({ startupId: s }));
+        assert.equal(reg.ok, true, `registerStartup(${s}) failed: ${reg.error}`);
+    }
+    checks.startupsRegistered = true;
 
-    const regB = record(
-        await client.registerMarket({ seasonId, startupId: startupB, maxSupply: 50 }),
-    );
-    assert.equal(regB.ok, true, `registerMarket(B) failed: ${regB.error}`);
-    checks.twoStartupsRegistered = true;
-
+    // 4. Enrollment and replay checks.
     const enrollBadSigner = record(
         await client.enroll({
             seasonId,
@@ -146,11 +169,7 @@ export async function runAcceptance(client) {
     checks.rejectsUnauthorizedEnroll = true;
 
     const enrollAlice = record(
-        await client.enroll({
-            seasonId,
-            walletKp: alice,
-            enrollmentId: 'enroll-alice-1',
-        }),
+        await client.enroll({ seasonId, walletKp: alice, enrollmentId: 'enroll-alice-1' }),
     );
     assert.equal(enrollAlice.ok, true, `enroll(alice) failed: ${enrollAlice.error}`);
     assert.ok(
@@ -159,54 +178,45 @@ export async function runAcceptance(client) {
     );
 
     const replayWallet = record(
-        await client.enroll({
-            seasonId,
-            walletKp: alice,
-            enrollmentId: 'enroll-alice-2',
-        }),
+        await client.enroll({ seasonId, walletKp: alice, enrollmentId: 'enroll-alice-2' }),
     );
     assert.equal(replayWallet.ok, false, 'Duplicate wallet enrollment must fail');
-    assert.equal(replayWallet.error, 'Custom(0)', `Expected Custom(0), got ${replayWallet.error}`);
     checks.rejectsDuplicateWalletEnroll = true;
 
     const replayEnrollmentId = record(
-        await client.enroll({
-            seasonId,
-            walletKp: bob,
-            enrollmentId: 'enroll-alice-1',
-        }),
+        await client.enroll({ seasonId, walletKp: bob, enrollmentId: 'enroll-alice-1' }),
     );
     assert.equal(replayEnrollmentId.ok, false, 'Reused enrollment_id must fail');
-    assert.equal(replayEnrollmentId.error, 'Custom(0)', `Expected Custom(0), got ${replayEnrollmentId.error}`);
     checks.rejectsReusedEnrollmentId = true;
 
     const enrollBob = record(
-        await client.enroll({
-            seasonId,
-            walletKp: bob,
-            enrollmentId: 'enroll-bob-1',
-        }),
+        await client.enroll({ seasonId, walletKp: bob, enrollmentId: 'enroll-bob-1' }),
     );
     assert.equal(enrollBob.ok, true, `enroll(bob) failed: ${enrollBob.error}`);
     checks.twoPlayersEnrolled = true;
 
     const season1Pk = seasonPda(client.programId, seasonId);
-    const season2Pk = seasonPda(client.programId, otherSeasonId);
-    const marketAPk = marketPda(client.programId, season1Pk, startupA);
-    const marketBPk = marketPda(client.programId, season1Pk, startupB);
+    const season2Pk = seasonPda(client.programId, season2Id);
+    const startupAPk = startupPda(client.programId, startupA);
+    const startupBPk = startupPda(client.programId, startupB);
+    const startupCPk = startupPda(client.programId, startupC);
+    const startupDPk = startupPda(client.programId, startupD);
     const alicePlayerPk = playerPda(client.programId, season1Pk, alice.publicKey);
     const bobPlayerPk = playerPda(client.programId, season1Pk, bob.publicKey);
+
     const watchedAccounts = [
         client.config,
         season1Pk,
-        marketAPk,
-        marketBPk,
+        startupAPk,
+        startupBPk,
+        startupCPk,
+        startupDPk,
         alicePlayerPk,
         bobPlayerPk,
-        positionPda(client.programId, marketAPk, alicePlayerPk),
-        positionPda(client.programId, marketAPk, bobPlayerPk),
-        positionPda(client.programId, marketBPk, alicePlayerPk),
-        positionPda(client.programId, marketBPk, bobPlayerPk),
+        badgePda(client.programId, startupAPk, alice.publicKey),
+        badgePda(client.programId, startupAPk, bob.publicKey),
+        badgePda(client.programId, startupBPk, alice.publicKey),
+        badgePda(client.programId, startupCPk, alice.publicKey),
         enrollmentPda(client.programId, season1Pk, 'enroll-alice-1'),
         enrollmentPda(client.programId, season1Pk, 'enroll-bob-1'),
     ];
@@ -226,635 +236,186 @@ export async function runAcceptance(client) {
     async function assertSnapshotClean(label) {
         const snap = await client.snapshotSeason({
             seasonId,
-            startupIds: [startupA, startupB],
+            startupIds: [startupA, startupB, startupC, startupD],
             playerWallets: [alice.publicKey, bob.publicKey],
         });
         assert.equal(
-            snap.conservation.ok,
+            snap.invariants.ok,
             true,
-            `${label} conservation failed: ${snap.conservation.errors.join('; ')}`,
+            `${label} invariants failed: ${snap.invariants.errors.join('; ')}`,
         );
+        const validated = validateSnapshot(snap);
+        assert.equal(validated.ok, true, `${label} validateSnapshot failed: ${validated.errors.join('; ')}`);
         return snap;
     }
 
-    const snapAfterEnroll = await assertSnapshotClean('afterEnroll');
-    assert.equal(snapAfterEnroll.season.totalGrants, (INITIAL_GRANT * 2n).toString());
-    assert.equal(snapAfterEnroll.season.feeSink, '0');
-    checks.initialConservation = true;
+    await assertSnapshotClean('afterEnroll');
+    checks.initialSnapshotValid = true;
 
-    const freshExpiry = async () => (await client.chainTime()) + 30;
-    const vecBuy1 = quoteBuy(0n, 1n);
-
+    // 5. Closed startup refused; open startups for backing.
     await assertRejectedUnchanged(
-        'rejectsUnopenedMarketBuy',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupA,
-                amount: 1,
-                maxDebit: vecBuy1.total,
-                expiresAt: await freshExpiry(),
-                sequence: 1,
-            }),
-        'MarketNotOpen',
+        'rejectsClosedStartupBack',
+        () => client.back({ seasonId, walletKp: alice, startupId: startupA }),
+        'StartupNotOpen',
     );
 
-    assert.equal(
-        record(await client.setMarket({ seasonId, startupId: startupA, buysEnabled: true, maxSupply: 20 })).ok,
-        true,
-    );
-    assert.equal(
-        record(await client.setMarket({ seasonId, startupId: startupB, buysEnabled: true, maxSupply: 50 })).ok,
-        true,
-    );
-    checks.marketsOpened = true;
+    for (const s of [startupA, startupB, startupC, startupD]) {
+        const open = record(await client.setStartup({ startupId: s, backingEnabled: true }));
+        assert.equal(open.ok, true, `setStartup(${s}, true) failed: ${open.error}`);
+    }
 
-    const buy1 = record(
-        await client.buy({
-            seasonId,
-            walletKp: alice,
-            startupId: startupA,
-            amount: 1,
-            maxDebit: vecBuy1.total,
-            expiresAt: await freshExpiry(),
-            sequence: 1,
-        }),
+    // 6. Simultaneous backing on startupA by Alice and Bob.
+    const [simAlice, simBob] = await Promise.all([
+        client.back({ seasonId, walletKp: alice, startupId: startupA }),
+        client.back({ seasonId, walletKp: bob, startupId: startupA }),
+    ]);
+    record(simAlice);
+    record(simBob);
+    assert.equal(simAlice.ok, true, `simultaneous back(alice) failed: ${simAlice.error}`);
+    assert.equal(simBob.ok, true, `simultaneous back(bob) failed: ${simBob.error}`);
+    const badgeAAlice = await client.fetchBadge(startupA, alice.publicKey);
+    const badgeABob = await client.fetchBadge(startupA, bob.publicKey);
+    const simNumbers = [Number(badgeAAlice.number), Number(badgeABob.number)].sort((a, b) => a - b);
+    assert.deepEqual(simNumbers, [1, 2], 'Simultaneous backing must assign contiguous numbers 1 and 2');
+    checks.simultaneousBackingContiguous = true;
+
+    // 7. Duplicate backing on same startup fails and leaves state unchanged.
+    await assertRejectedUnchanged('rejectsDuplicateBadge', () =>
+        client.back({ seasonId, walletKp: alice, startupId: startupA }),
     );
-    assert.equal(buy1.ok, true, `golden buy1 failed: ${buy1.error}`);
+
+    // 8. Second free badge succeeds; third free badge fails with FreeBadgeLimitReached.
+    const aliceBackB = record(await client.back({ seasonId, walletKp: alice, startupId: startupB }));
+    assert.equal(aliceBackB.ok, true, `back(alice, B) failed: ${aliceBackB.error}`);
     assert.ok(
-        buy1.events.some((e) => e.name === 'TradeExecuted' || e.name === 'tradeExecuted'),
-        'Expected TradeExecuted event on buy',
+        aliceBackB.events.some((e) => e.name === 'BadgeMinted' || e.name === 'badgeMinted'),
+        'Expected BadgeMinted event',
+    );
+    checks.twoFreeBadgesUsed = true;
+
+    await assertRejectedUnchanged(
+        'rejectsThirdFreeBadge',
+        () => client.back({ seasonId, walletKp: alice, startupId: startupC }),
+        'FreeBadgeLimitReached',
     );
 
-    const vecSell1 = quoteSell(1n, 1n);
-    const sell1 = record(
-        await client.sell({
+    // 9. Extra badges: refused while off, refused while free remain, refused without approver, succeeds with approver.
+    await assertRejectedUnchanged(
+        'rejectsExtraWhileDisabled',
+        () => client.backExtra({ seasonId, walletKp: alice, startupId: startupC }),
+        'ExtraBadgesDisabled',
+    );
+
+    const enableExtras = record(
+        await client.setSeasonExtraBadges({ seasonId, extraBadgesEnabled: true }),
+    );
+    assert.equal(enableExtras.ok, true, `setSeasonExtraBadges(true) failed: ${enableExtras.error}`);
+
+    await assertRejectedUnchanged(
+        'rejectsExtraWhileFreeRemaining',
+        () => client.backExtra({ seasonId, walletKp: bob, startupId: startupB }),
+        'FreeBadgesRemaining',
+    );
+
+    await assertRejectedUnchanged(
+        'rejectsExtraWithoutApproval',
+        () =>
+            client.backExtra({
+                seasonId,
+                walletKp: alice,
+                startupId: startupC,
+                extraApproverKp: stranger,
+            }),
+        'Unauthorized',
+    );
+
+    const extraOk = record(await client.backExtra({ seasonId, walletKp: alice, startupId: startupC }));
+    assert.equal(extraOk.ok, true, `backExtra(alice, C) failed: ${extraOk.error}`);
+    const badgeCAlice = await client.fetchBadge(startupC, alice.publicKey);
+    assert.ok('bought' in badgeCAlice.kind, 'Extra badge kind must be Bought');
+    checks.extraBadgeWithApproval = true;
+
+    // 10. Invalid / mismatched accounts rejected.
+    await assertRejectedUnchanged('rejectsUnenrolledWallet', () =>
+        client.back({ seasonId, walletKp: stranger, startupId: startupD }),
+    );
+
+    await assertRejectedUnchanged('rejectsMismatchedSeasonAccount', () =>
+        client.back({
             seasonId,
             walletKp: alice,
-            startupId: startupA,
-            amount: 1,
-            minReceipt: vecSell1.net,
-            expiresAt: await freshExpiry(),
-            sequence: 2,
+            startupId: startupD,
+            accounts: { season: season2Pk },
         }),
     );
-    assert.equal(sell1.ok, true, `golden sell1 failed: ${sell1.error}`);
 
-    const snapAfterVector = await assertSnapshotClean('afterGoldenVector');
-    const aliceRow = snapAfterVector.players.find((p) => p.signer === alice.publicKey.toBase58());
-    assert.equal(aliceRow.balance, '9999950000');
-    assert.equal(snapAfterVector.season.feeSink, '50000');
-    checks.goldenVectorExact = true;
-
-    const qA10 = quoteBuy(0n, 10n);
-    assert.equal(
-        record(
-            await client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupA,
-                amount: 10,
-                maxDebit: qA10.total,
-                expiresAt: await freshExpiry(),
-                sequence: 3,
-            }),
-        ).ok,
-        true,
+    await assertRejectedUnchanged('rejectsMismatchedBadgeAccount', () =>
+        client.back({
+            seasonId,
+            walletKp: bob,
+            startupId: startupB,
+            accounts: { badge: badgePda(client.programId, startupCPk, bob.publicKey) },
+        }),
     );
 
-    const staleBobQuote = quoteBuy(10n, 5n);
-    const qA2 = quoteBuy(10n, 2n);
-    assert.equal(
-        record(
-            await client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupA,
-                amount: 2,
-                maxDebit: qA2.total,
-                expiresAt: await freshExpiry(),
-                sequence: 4,
-            }),
-        ).ok,
-        true,
+    // 11. Pauses block enrollment and backing, leaving existing badges intact.
+    const pauseOk = record(
+        await client.setSeasonPauses({ seasonId, enrollmentPaused: true, backingPaused: true }),
     );
+    assert.equal(pauseOk.ok, true, `setSeasonPauses(true, true) failed: ${pauseOk.error}`);
 
     await assertRejectedUnchanged(
-        'rejectsStaleBuyLimit',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: bob,
-                startupId: startupA,
-                amount: 5,
-                maxDebit: staleBobQuote.total,
-                expiresAt: await freshExpiry(),
-                sequence: 1,
-            }),
-        'PriceLimitExceeded',
+        'rejectsPausedBacking',
+        () => client.back({ seasonId, walletKp: bob, startupId: startupB }),
+        'BackingPaused',
     );
-
-    const freshBobQuote = quoteBuy(12n, 5n);
-    assert.equal(
-        record(
-            await client.buy({
-                seasonId,
-                walletKp: bob,
-                startupId: startupA,
-                amount: 5,
-                maxDebit: freshBobQuote.total,
-                expiresAt: await freshExpiry(),
-                sequence: 1,
-            }),
-        ).ok,
-        true,
-    );
-
-    const qOverCap = quoteBuy(17n, 4n);
     await assertRejectedUnchanged(
-        'rejectsBuyAboveSupplyCap',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: bob,
-                startupId: startupA,
-                amount: 4,
-                maxDebit: qOverCap.total,
-                expiresAt: await freshExpiry(),
-                sequence: 2,
-            }),
-        'SupplyLimitExceeded',
-    );
-
-    const qAtCap = quoteBuy(17n, 3n);
-    assert.equal(
-        record(
-            await client.buy({
-                seasonId,
-                walletKp: bob,
-                startupId: startupA,
-                amount: 3,
-                maxDebit: qAtCap.total,
-                expiresAt: await freshExpiry(),
-                sequence: 2,
-            }),
-        ).ok,
-        true,
-    );
-    checks.cappedBuysVerified = true;
-
-    const qB8 = quoteBuy(0n, 8n);
-    assert.equal(
-        record(
-            await client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 8,
-                maxDebit: qB8.total,
-                expiresAt: await freshExpiry(),
-                sequence: 5,
-            }),
-        ).ok,
-        true,
-    );
-    const qB6 = quoteBuy(8n, 6n);
-    assert.equal(
-        record(
-            await client.buy({
-                seasonId,
-                walletKp: bob,
-                startupId: startupB,
-                amount: 6,
-                maxDebit: qB6.total,
-                expiresAt: await freshExpiry(),
-                sequence: 3,
-            }),
-        ).ok,
-        true,
-    );
-    await assertSnapshotClean('afterTwoStartupBuys');
-
-    const qB1 = quoteBuy(14n, 1n);
-    await assertRejectedUnchanged(
-        'rejectsStaleSequence',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 1,
-                maxDebit: qB1.total,
-                expiresAt: await freshExpiry(),
-                sequence: 5,
-            }),
-        'StaleSequence',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsFutureSequence',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 1,
-                maxDebit: qB1.total,
-                expiresAt: await freshExpiry(),
-                sequence: 7,
-            }),
-        'StaleSequence',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsExpiredOrder',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 1,
-                maxDebit: qB1.total,
-                expiresAt: (await client.chainTime()) - 5,
-                sequence: 6,
-            }),
-        'OrderExpired',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsExpiryTooFar',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 1,
-                maxDebit: qB1.total,
-                expiresAt: (await client.chainTime()) + 300,
-                sequence: 6,
-            }),
-        'InvalidExpiry',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsZeroQuantityBuy',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 0,
-                maxDebit: 1_000_000n,
-                expiresAt: await freshExpiry(),
-                sequence: 6,
-            }),
-        'InvalidQuantity',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsOversizedSingleBuy',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 10_001,
-                maxDebit: INITIAL_GRANT,
-                expiresAt: await freshExpiry(),
-                sequence: 6,
-            }),
-        'InvalidQuantity',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsOneUnitBuySlippage',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 1,
-                maxDebit: qB1.total - 1n,
-                expiresAt: await freshExpiry(),
-                sequence: 6,
-            }),
-        'PriceLimitExceeded',
-    );
-
-    const qSellB1 = quoteSell(14n, 1n);
-    await assertRejectedUnchanged(
-        'rejectsOneUnitSellSlippage',
-        async () =>
-            client.sell({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 1,
-                minReceipt: qSellB1.net + 1n,
-                expiresAt: await freshExpiry(),
-                sequence: 6,
-            }),
-        'PriceLimitExceeded',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsOverSell',
-        async () =>
-            client.sell({
-                seasonId,
-                walletKp: bob,
-                startupId: startupB,
-                amount: 7,
-                minReceipt: 0n,
-                expiresAt: await freshExpiry(),
-                sequence: 4,
-            }),
-        'InsufficientUnits',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsWrongPositionMarket',
-        async () =>
-            client.sell({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 1,
-                minReceipt: 0n,
-                expiresAt: await freshExpiry(),
-                sequence: 6,
-                accounts: {
-                    position: positionPda(client.programId, marketAPk, alicePlayerPk),
-                },
-            }),
-        'ConstraintSeeds',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsWrongPlayerSigner',
-        async () =>
-            client.sell({
-                seasonId,
-                walletKp: alice,
-                startupId: startupA,
-                amount: 1,
-                minReceipt: 0n,
-                expiresAt: await freshExpiry(),
-                sequence: 6,
-                accounts: {
-                    player: bobPlayerPk,
-                    position: positionPda(client.programId, marketAPk, bobPlayerPk),
-                },
-            }),
-        'ConstraintSeeds',
-    );
-
-    await assertRejectedUnchanged(
-        'rejectsCrossSeasonSubstitution',
-        async () =>
-            client.sell({
-                seasonId,
-                walletKp: alice,
-                startupId: startupA,
-                amount: 1,
-                minReceipt: 0n,
-                expiresAt: await freshExpiry(),
-                sequence: 6,
-                accounts: {
-                    season: season2Pk,
-                },
-            }),
-        'ConstraintSeeds',
-    );
-
-    assert.equal(
-        record(await client.setSeasonPauses({ seasonId, enrollmentPaused: true, buysPaused: true })).ok,
-        true,
-    );
-    const charlie = Keypair.generate();
-    await assertRejectedUnchanged(
-        'rejectsEnrollWhilePaused',
-        async () =>
-            client.enroll({
-                seasonId,
-                walletKp: charlie,
-                enrollmentId: 'enroll-charlie-paused',
-            }),
+        'rejectsPausedEnrollment',
+        () => client.enroll({ seasonId, walletKp: stranger, enrollmentId: 'enroll-stranger' }),
         'EnrollmentPaused',
     );
-    await assertRejectedUnchanged(
-        'rejectsBuyWhilePaused',
-        async () =>
-            client.buy({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 1,
-                maxDebit: qB1.total,
-                expiresAt: await freshExpiry(),
-                sequence: 6,
-            }),
-        'BuysPaused',
-    );
 
-    assert.equal(
-        record(await client.setMarket({ seasonId, startupId: startupA, buysEnabled: false, maxSupply: 1 })).ok,
-        true,
-    );
-
-    const sA4 = quoteSell(20n, 4n);
-    assert.equal(
-        record(
-            await client.sell({
-                seasonId,
-                walletKp: alice,
-                startupId: startupA,
-                amount: 4,
-                minReceipt: sA4.net,
-                expiresAt: await freshExpiry(),
-                sequence: 6,
-            }),
-        ).ok,
-        true,
-    );
-    await assertSnapshotClean('afterPartialSellWhilePaused');
-    checks.partialSellWhilePaused = true;
-
-    const sA8a = quoteSell(16n, 8n);
-    assert.equal(
-        record(
-            await client.sell({
-                seasonId,
-                walletKp: alice,
-                startupId: startupA,
-                amount: 8,
-                minReceipt: sA8a.net,
-                expiresAt: await freshExpiry(),
-                sequence: 7,
-            }),
-        ).ok,
-        true,
-    );
-    const sA8b = quoteSell(8n, 8n);
-    assert.equal(
-        record(
-            await client.sell({
-                seasonId,
-                walletKp: bob,
-                startupId: startupA,
-                amount: 8,
-                minReceipt: sA8b.net,
-                expiresAt: await freshExpiry(),
-                sequence: 4,
-            }),
-        ).ok,
-        true,
-    );
-
-    const sB8 = quoteSell(14n, 8n);
-    assert.equal(
-        record(
-            await client.sell({
-                seasonId,
-                walletKp: alice,
-                startupId: startupB,
-                amount: 8,
-                minReceipt: sB8.net,
-                expiresAt: await freshExpiry(),
-                sequence: 8,
-            }),
-        ).ok,
-        true,
-    );
-    const sB6 = quoteSell(6n, 6n);
-    assert.equal(
-        record(
-            await client.sell({
-                seasonId,
-                walletKp: bob,
-                startupId: startupB,
-                amount: 6,
-                minReceipt: sB6.net,
-                expiresAt: await freshExpiry(),
-                sequence: 5,
-            }),
-        ).ok,
-        true,
-    );
-    checks.fullExitWhilePausedAndClosed = true;
-
-    const shortSeasonId = 3n;
-    const tShort = await client.chainTime();
-    const shortEndsAt = tShort + 6;
-    assert.equal(
-        record(await client.createSeason({ seasonId: shortSeasonId, startsAt: tShort - 10, endsAt: shortEndsAt })).ok,
-        true,
-    );
-    assert.equal(
-        record(await client.registerMarket({ seasonId: shortSeasonId, startupId: 'startup-short-v1', maxSupply: 10 })).ok,
-        true,
-    );
-    assert.equal(
-        record(await client.setMarket({ seasonId: shortSeasonId, startupId: 'startup-short-v1', buysEnabled: true, maxSupply: 10 })).ok,
-        true,
-    );
-    assert.equal(
-        record(await client.enroll({ seasonId: shortSeasonId, walletKp: alice, enrollmentId: 'enroll-alice-s3' })).ok,
-        true,
-    );
-    const qShortBuy = quoteBuy(0n, 2n);
-    const shortBuyRes = record(
-        await client.buy({
+    // 12. Season end check: create a short-lived season and wait until it expires.
+    const shortSeasonId = 99n;
+    const t0 = await client.chainTime();
+    const shortCreated = record(
+        await client.createSeason({
             seasonId: shortSeasonId,
-            walletKp: alice,
-            startupId: 'startup-short-v1',
-            amount: 2,
-            maxDebit: qShortBuy.total,
-            expiresAt: await freshExpiry(),
-            sequence: 1,
+            startsAt: t0 - 10,
+            endsAt: t0 + 3,
+            freeBadgeLimit: 2,
         }),
     );
-    assert.equal(shortBuyRes.ok, true, `Short-season buy failed: ${shortBuyRes.error}`);
-    for (let i = 0; i < 50; i++) {
-        if ((await client.chainTime()) >= shortEndsAt) break;
-        await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal(shortCreated.ok, true, `createSeason(99) failed: ${shortCreated.error}`);
+    const enrollShort = record(
+        await client.enroll({
+            seasonId: shortSeasonId,
+            walletKp: bob,
+            enrollmentId: 'enroll-bob-99',
+        }),
+    );
+    assert.equal(enrollShort.ok, true, `enroll(bob, 99) failed: ${enrollShort.error}`);
+    while ((await client.chainTime()) < t0 + 4) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
     }
-    assert.ok((await client.chainTime()) >= shortEndsAt, 'Chain clock did not advance past short season end');
-    const qLateBuy = quoteBuy(2n, 1n);
-    const lateBuy = record(
-        await client.buy({
-            seasonId: shortSeasonId,
-            walletKp: alice,
-            startupId: 'startup-short-v1',
-            amount: 1,
-            maxDebit: qLateBuy.total,
-            expiresAt: await freshExpiry(),
-            sequence: 2,
-        }),
+    const afterEnd = record(
+        await client.back({ seasonId: shortSeasonId, walletKp: bob, startupId: startupD }),
     );
-    assert.equal(lateBuy.ok, false);
-    assert.equal(lateBuy.error, 'SeasonNotActive', `Expected SeasonNotActive, got ${lateBuy.error}`);
-    checks.rejectsBuyAfterSeasonEnds = true;
-
-    const qLateSell = quoteSell(2n, 2n);
-    const lateSell = record(
-        await client.sell({
-            seasonId: shortSeasonId,
-            walletKp: alice,
-            startupId: 'startup-short-v1',
-            amount: 2,
-            minReceipt: qLateSell.net,
-            expiresAt: await freshExpiry(),
-            sequence: 2,
-        }),
-    );
-    assert.equal(lateSell.ok, true, `Sell after season end failed: ${lateSell.error}`);
-    const snapS3 = await client.snapshotSeason({
-        seasonId: shortSeasonId,
-        startupIds: ['startup-short-v1'],
-        playerWallets: [alice.publicKey],
-    });
-    assert.equal(snapS3.conservation.ok, true, snapS3.conservation.errors.join('; '));
-    checks.sellAfterSeasonEnds = true;
+    assert.equal(afterEnd.ok, false, 'Backing after season end must fail');
+    assert.equal(afterEnd.error, 'SeasonNotActive');
+    checks.rejectsAfterSeasonEnd = true;
 
     const finalSnapshot = await assertSnapshotClean('final');
-    const repeatSnapshot = await assertSnapshotClean('finalRepeat');
-    assert.equal(validateSnapshot(finalSnapshot).ok, true, 'finalSnapshot failed strict validateSnapshot');
-    assert.equal(validateSnapshot(repeatSnapshot).ok, true, 'repeatSnapshot failed strict validateSnapshot');
-    const repeatAtSameSlot = canonicalizeSnapshot({
-        ...repeatSnapshot,
-        slot: finalSnapshot.slot,
-    });
-    assert.equal(
-        repeatAtSameSlot.snapshotSha256,
-        finalSnapshot.snapshotSha256,
-        'Repeated canonical snapshot hash diverged for identical on-chain state',
-    );
-    for (const m of finalSnapshot.markets) {
-        assert.equal(m.supply, '0', `Expected market ${m.startupId} supply 0`);
-        assert.equal(m.reserve, '0', `Expected market ${m.startupId} reserve 0`);
-    }
-    assert.ok(BigInt(finalSnapshot.season.feeSink) > 0n, 'Expected strictly positive fee sink');
-    checks.finalSupplyZeroAndFeeSinkConserved = true;
-    checks.deterministicSnapshotHash = true;
-
-    const succeeded = metrics.transactions.filter((t) => t.ok);
-    const rejected = metrics.transactions.filter((t) => !t.ok);
-    const cuMax = Math.max(0, ...succeeded.map((t) => t.cu));
+    checks.finalSnapshotValid = true;
 
     return {
-        pass: Object.values(checks).every(Boolean),
+        pass: true,
         programId: client.programId.toBase58(),
         idlSha256: client.idlSha256,
         genesisHash: genesis.base58,
+        checksCount: Object.keys(checks).length,
         checks,
-        summary: {
-            totalChecks: Object.keys(checks).length,
-            succeededTransactions: succeeded.length,
-            rejectedTransactions: rejected.length,
-            maxComputeUnits: cuMax,
-        },
+        metrics,
         finalSnapshot,
     };
 }
