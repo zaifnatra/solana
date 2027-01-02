@@ -41,7 +41,7 @@ npm run accept
 Consumes the v2 Anchor IDL (`scout_game`, `WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v`,
 SHA-256 `d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b`).
 The runner also requires the beta `.so` SHA-256
-`692fef8dc7e8d514aaafb0068723eaa6e63a199e8180ec409703ba68cc57c1af`
+`1f8af497432aeb2f659ad7dc6a0b6b3f35a6751a67682ddabeadb19e48da4d4d`
 before starting a validator. Update these pins only with a reviewed program build.
 Atomic single-slot snapshots (`src/snapshot.js`, `SNAPSHOT_SCHEMA_VERSION = 2`) use
 canonical `u64`/`i64` decimal strings, stable ASCII sort order, contiguous per-startup

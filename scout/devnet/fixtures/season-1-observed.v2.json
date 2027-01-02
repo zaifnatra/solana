@@ -4,7 +4,7 @@
   "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "program_id": "WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v",
   "program_executable": true,
-  "program_binary_sha256": "692fef8dc7e8d514aaafb0068723eaa6e63a199e8180ec409703ba68cc57c1af",
+  "program_binary_sha256": "1f8af497432aeb2f659ad7dc6a0b6b3f35a6751a67682ddabeadb19e48da4d4d",
   "idl_sha256": "d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b",
   "upgrade_authority": "DWrYrbcLn8mNksREHw4w15riaRKCt1qcyydgFM2crhCT",
   "config": {

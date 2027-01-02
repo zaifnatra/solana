@@ -11,13 +11,14 @@ instruction can sell, transfer, edit, close, or delete a badge.
 ## Build and test
 
 The pinned artifacts use Rust 1.89.0 for host tests, `anchor-lang` 0.32.3,
-Anchor CLI 0.32.1 for the IDL, and `cargo-build-sbf` 3.0.15 with platform-tools
-v1.51.1 for the binary. The local acceptance validator uses Agave 4.4.2. Keep
+Anchor CLI 0.32.1 for the IDL, and `cargo-build-sbf` 4.5.0 with platform-tools
+v1.57 for the binary. The binary uses SBPF v3: Devnet no longer accepts new programs
+in v0, v1 or v2. The local acceptance validator uses Agave 4.4.2. Keep
 the SBF compiler on `PATH` and use an offline Cargo cache. Run from `scout/`:
 
 ```sh
 cargo test --workspace --locked --offline
-cargo-build-sbf --skip-tools-install --no-rustup-override --offline --manifest-path programs/scout_game/Cargo.toml
+cargo-build-sbf --arch v3 --manifest-path programs/scout_game/Cargo.toml
 anchor idl build -p scout_game -o target/idl/scout_game.json -- --offline --locked
 cmp target/idl/scout_game.json programs/scout_game/idl/scout_game.json
 (cd programs/scout_game/program-tests && cargo test --locked --offline)
@@ -33,7 +34,7 @@ Do not run `anchor keys sync`.
 - **Program ID:** `WwiZbMWAa1z1QRCy9nEEbTznxKV76XxHXzjAPJuog9v`
 - **Checked-in IDL:** [scout_game.json](programs/scout_game/idl/scout_game.json)
 - **IDL SHA-256:** `d58a1b3814b949368c9bcca44697de7d437ab451338c344a1cc7c5491145b89b`
-- **SBF binary SHA-256:** `692fef8dc7e8d514aaafb0068723eaa6e63a199e8180ec409703ba68cc57c1af`
+- **SBF binary SHA-256:** `1f8af497432aeb2f659ad7dc6a0b6b3f35a6751a67682ddabeadb19e48da4d4d`
 
 CI fails if `anchor build` produces an IDL that differs from the checked-in file.
 Append new error codes at the end only; account layout changes require new versioned seeds.
